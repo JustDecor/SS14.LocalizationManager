@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Localization.FtlReader</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Localization.Core\Localization.Core.csproj" />
+    <!-- Версію закріплено: API AST перевірено за вихідним кодом тега v0.10.2 (див. docs/ftl-reader.md). -->
+    <PackageReference Include="Linguini.Syntax" Version="0.10.2" />
+  </ItemGroup>
+
+</Project>

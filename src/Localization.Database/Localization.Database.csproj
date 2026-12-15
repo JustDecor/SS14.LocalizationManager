@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Localization.Database</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Версії EF Core / Npgsql не перевірялись у середовищі Claude (NuGet заблоковано). Якщо restore не знаходить пакет — виправте версію тут. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.0" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Localization.Core\Localization.Core.csproj" />
+    <!-- Лише для реалізації IPollStore (EfPollStore). Manager не залежить від БД. -->
+    <ProjectReference Include="..\Localization.Manager\Localization.Manager.csproj" />
+    <!-- Лише для FtlProposalValidator: перевірка пропозицій користувачів тим самим парсером і тими самими правилами,
+         що й імпорт кандидатів із репозиторіїв (TranslationMatcher.Classify, StructureValidator). -->
+    <ProjectReference Include="..\Localization.FtlReader\Localization.FtlReader.csproj" />
+    <ProjectReference Include="..\Localization.RepositoryScanner\Localization.RepositoryScanner.csproj" />
+  </ItemGroup>
+
+</Project>

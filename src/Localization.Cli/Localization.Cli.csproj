@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>localization</AssemblyName>
+    <RootNamespace>Localization.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Localization.FtlReader\Localization.FtlReader.csproj" />
+    <ProjectReference Include="..\Localization.FtlCleaner\Localization.FtlCleaner.csproj" />
+    <ProjectReference Include="..\Localization.RepositoryScanner\Localization.RepositoryScanner.csproj" />
+    <ProjectReference Include="..\Localization.Database\Localization.Database.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Доменна логіка без залежності від Discord (див. розділ 8 специфікації). -->
+  <!-- Зовнішніх NuGet-пакетів немає: лише BCL (System.Text.Json, TimeProvider). -->
+
+</Project>

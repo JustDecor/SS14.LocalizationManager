@@ -1,0 +1,7 @@
+# FTL-фікстури мають стабільні переводи рядків: тести перевіряють номери рядків.
+*.ftl text eol=lf
+*.cs text eol=auto
+*.md text eol=auto
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.sln text eol=crlf

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Localization.RepositoryScanner</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Розбір YAML-прототипів SS14 (теги, anchor-и, блокові рядки). Версія 16.3.0 уже є в локальному кеші NuGet. -->
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Localization.Core\Localization.Core.csproj" />
+    <ProjectReference Include="..\Localization.FtlReader\Localization.FtlReader.csproj" />
+  </ItemGroup>
+
+</Project>

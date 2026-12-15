@@ -1,0 +1,56 @@
+{
+  // Головне англійське джерело: з нього формується перелік ключів.
+  // prototypesPath необов'язковий: YAML-прототипи перетворюються на стандартні FTL-ключі
+  // (entity → ent-<Id> + .desc/.suffix, seed → seeds-<id>-name…), без змін у YAML-файлах.
+  "main": {
+    "name": "panta-main",
+    "gitUrl": "https://github.com/JustDecor/Panta-Rhei.git",
+    "branch": "master",
+    "localePath": "Resources/Locale/en-US",
+    "prototypesPath": "Resources/Prototypes"
+  },
+  // Джерела кандидатів перекладу. Кожне має власну гілку та шлях локалі.
+  // Якщо prototypesPath задано й у джерелі, переклади з його YAML-прототипів
+  // (напр. name: кусачки) імпортуються як кандидати для тих самих FTL-ключів.
+  "sources": [
+    {
+      "name": "panta-uk-ua",
+      "gitUrl": "https://github.com/JustDecor/Panta-Rhei.git",
+      "branch": "master",
+      "localePath": "Resources/Locale/uk-UA",
+      "prototypesPath": "Resources/Prototypes",
+      "notes": "Наш власний неповний переклад."
+    },
+    {
+      "name": "panta-ua-loc-sys",
+      "gitUrl": "https://github.com/JustDecor/Panta-Rhei.git",
+      "branch": "ua-loc-sys",
+      "localePath": "Resources/Locale/uk-UA",
+      "prototypesPath": "Resources/Prototypes",
+      "notes": "Стара гілка зі старою системою; заявлено 48% FTL."
+    },
+    {
+      "name": "spacestationua-station",
+      "gitUrl": "https://github.com/SpaceStationUA/station.git",
+      "branch": "master",
+      "localePath": "Resources/Locale/uk-UA",
+      "prototypesPath": "Resources/Prototypes",
+      "notes": "Старий публічний архів зі сумішшю репозиторіїв."
+    },
+    {
+      "name": "spacestationua-goob",
+      "gitUrl": "https://github.com/SpaceStationUA/Goob-Station.git",
+      "branch": "master",
+      "localePath": "Resources/Locale/uk-UA",
+      "prototypesPath": "Resources/Prototypes"
+    },
+    {
+      "name": "ss14-ua",
+      "gitUrl": "https://github.com/Space-station-14-UA/SS14_UA.git",
+      "branch": "master",
+      "localePath": "Resources/Locale/en-US",
+      "prototypesPath": "Resources/Prototypes",
+      "notes": "Український переклад лежить у папці en-US; прототипи мають український текст у YAML."
+    }
+  ]
+}

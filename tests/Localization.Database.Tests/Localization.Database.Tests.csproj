@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.0" />
+    <!-- SQLite in-memory: перевіряє модель, унікальні індекси й каскади без живого PostgreSQL. Версію не перевірено в середовищі Claude. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Localization.Database\Localization.Database.csproj" />
+    <ProjectReference Include="..\..\src\Localization.FtlReader\Localization.FtlReader.csproj" />
+    <ProjectReference Include="..\..\src\Localization.RepositoryScanner\Localization.RepositoryScanner.csproj" />
+    <ProjectReference Include="..\..\src\Localization.Cli\Localization.Cli.csproj" />
+  </ItemGroup>
+
+</Project>

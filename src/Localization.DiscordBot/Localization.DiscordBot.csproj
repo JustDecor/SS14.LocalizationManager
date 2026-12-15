@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Discord.Net читає локаль сервера (напр. "uk"). У режимі InvariantGlobalization
+         CultureInfo такої локалі кидає CultureNotFoundException під час GUILD_AVAILABLE. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- Версії пакетів узято з офіційного прикладу Discord.Net (samples/InteractionFramework),
+       а використані API звірено з вихідним кодом Discord.Net 3.20.2 (tag у репозиторії).
+       Наявність саме цих версій на NuGet НЕ перевірялась (NuGet недоступний у середовищі розробки). -->
+  <ItemGroup>
+    <PackageReference Include="Discord.Net.WebSocket" Version="3.18.0" />
+    <PackageReference Include="Discord.Net.Interactions" Version="3.18.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Localization.Manager\Localization.Manager.csproj" />
+    <ProjectReference Include="..\Localization.Database\Localization.Database.csproj" />
+    <ProjectReference Include="..\Localization.RepositoryScanner\Localization.RepositoryScanner.csproj" />
+  </ItemGroup>
+
+</Project>

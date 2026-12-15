@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Localization.FtlCleaner</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Localization.FtlCleaner.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Localization.Core\Localization.Core.csproj" />
+    <ProjectReference Include="..\Localization.FtlReader\Localization.FtlReader.csproj" />
+  </ItemGroup>
+
+</Project>
