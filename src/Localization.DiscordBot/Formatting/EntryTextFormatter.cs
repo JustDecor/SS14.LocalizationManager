@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Localization.Manager.Points;
 using Localization.Manager.Reporting;
 using Localization.Manager.Translation;
 
@@ -90,7 +91,9 @@ public static class EntryTextFormatter
         bool automationEnabled,
         TimeSpan automationInterval,
         ulong? channelId,
-        bool recreateDeleted = false)
+        bool recreateDeleted = false,
+        TimeSpan weeklyReportInterval = default,
+        ulong? weeklyReportChannelId = null)
     {
         var sb = new StringBuilder();
         sb.Append("**Черга**\n");
@@ -109,9 +112,36 @@ public static class EntryTextFormatter
               : "—")
           .Append('\n');
         sb.Append("Канал: ").Append(channelId is { } id ? $"<#{id}>" : "не задано");
+        sb.Append("\n\n**Щотижневий звіт**\n");
+        sb.Append("Стан: ").Append(weeklyReportInterval > TimeSpan.Zero && weeklyReportChannelId is not null ? "увімкнено" : "вимкнено").Append('\n');
+        sb.Append("Період: ")
+          .Append(weeklyReportInterval > TimeSpan.Zero ? weeklyReportInterval.TotalDays.ToString("0.#", Inv) + " дн" : "—")
+          .Append('\n');
+        sb.Append("Канал: ").Append(weeklyReportChannelId is { } reportChannel ? $"<#{reportChannel}>" : "не задано");
         sb.Append("\n\n**Відновлення**\n");
         sb.Append("Видалені голосування: ").Append(recreateDeleted ? "створюються заново" : "не створюються");
         return PollTextFormatter.Truncate(sb.ToString(), 1900);
+    }
+
+    /// <summary>Топ активних учасників за балами.</summary>
+    public static string LeaderboardText(IReadOnlyList<PointsEntry> entries)
+    {
+        if (entries.Count == 0)
+        {
+            return "Лідерборд порожній: ще немає голосів і затверджених пропозицій.";
+        }
+
+        var sb = new StringBuilder();
+        sb.Append("**Топ активних учасників**\n");
+        for (int i = 0; i < entries.Count; i++)
+        {
+            PointsEntry e = entries[i];
+            string user = ulong.TryParse(e.UserId, out ulong id) ? $"<@{id}>" : e.UserId;
+            sb.Append(Inv, $"{i + 1}. {user} — {e.Points} балів")
+              .Append(Inv, $" (голосів: {e.Votes}, затверджених пропозицій: {e.ApprovedProposals})\n");
+        }
+
+        return PollTextFormatter.Truncate(sb.ToString().TrimEnd(), 1900);
     }
 
     public static string StatusText(ProgressSnapshot s)
@@ -131,7 +161,7 @@ public static class EntryTextFormatter
     }
 
     /// <summary>Відповідь на подану пропозицію (помилки структури перелічено, попередження додано).</summary>
-    public static string ProposalReply(ProposalOutcome outcome)
+    public static string ProposalReply(ProposalOutcome outcome, bool addedToVoting = false)
     {
         var sb = new StringBuilder();
         sb.Append(outcome.Success ? "✅ " : "❌ ").Append(ProposalService.Explain(outcome.Result));
@@ -156,10 +186,43 @@ public static class EntryTextFormatter
 
         if (outcome.Success && outcome.State == EntryState.Voting)
         {
-            sb.Append("\nГолосування вже триває: пропозиція потрапить у наступне.");
+            sb.Append(addedToVoting
+                ? "\nГолосування вже триває: пропозицію додано варіантом до нього."
+                : "\nГолосування вже триває: пропозиції не додано до поточного голосування (воно вже повне або закрите).");
         }
 
         return PollTextFormatter.Truncate(sb.ToString(), 1900);
+    }
+
+    /// <summary>Останні дії адміністраторів (журнал аудиту).</summary>
+    public static string AuditText(IReadOnlyList<AuditEntry> entries)
+    {
+        if (entries.Count == 0)
+        {
+            return "Журнал аудиту порожній.";
+        }
+
+        var sb = new StringBuilder();
+        sb.Append("**Журнал аудиту**\n");
+        foreach (AuditEntry e in entries)
+        {
+            string actor = ulong.TryParse(e.ActorId, NumberStyles.None, Inv, out ulong id) ? $"<@{id}>" : e.ActorId;
+            string when = e.At.UtcDateTime.ToString("yyyy-MM-dd HH:mm", Inv);
+            sb.Append(when).Append(" · ").Append(actor).Append(" · ").Append(e.Action);
+            if (!string.IsNullOrEmpty(e.EntryKey))
+            {
+                sb.Append(" · `").Append(PollTextFormatter.Truncate(e.EntryKey, 80)).Append('`');
+            }
+
+            if (!string.IsNullOrEmpty(e.Details))
+            {
+                sb.Append(" · ").Append(PollTextFormatter.Truncate(e.Details, 200));
+            }
+
+            sb.Append('\n');
+        }
+
+        return PollTextFormatter.Truncate(sb.ToString().TrimEnd(), 1900);
     }
 
     public static string StartVotingReason(StartVotingResult result) => result switch

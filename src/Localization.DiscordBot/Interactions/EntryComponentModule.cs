@@ -28,26 +28,57 @@ public class EntryComponentModule : InteractionModuleBase<SocketInteractionConte
     private readonly EntryCommandService _entries;
     private readonly ProposalService _proposals;
     private readonly EntryIconProvider _icons;
+    private readonly AccessPolicy _access;
+    private readonly Manager.Voting.PollRegistry _registry;
+    private readonly PollMessagePublisher _polls;
 
-    public EntryComponentModule(IEntryCatalog catalog, EntryCommandService entries, ProposalService proposals, EntryIconProvider icons)
+    public EntryComponentModule(
+        IEntryCatalog catalog,
+        EntryCommandService entries,
+        ProposalService proposals,
+        EntryIconProvider icons,
+        AccessPolicy access,
+        Manager.Voting.PollRegistry registry,
+        PollMessagePublisher polls)
     {
         _catalog = catalog;
         _entries = entries;
         _proposals = proposals;
         _icons = icons;
+        _access = access;
+        _registry = registry;
+        _polls = polls;
     }
 
+    private IReadOnlyCollection<ulong> CallerRoles =>
+        (Context.User as IGuildUser)?.RoleIds ?? Array.Empty<ulong>();
+
+    private const string TranslatorOnlyText =
+        "⛔ Пропонувати переклади можуть лише користувачі з роллю перекладача. Пройдіть міні-тест: `/localization translator`.";
+
     [ComponentInteraction(CustomIds.ProposePattern)]
-    public Task Propose(string token)
+    public async Task Propose(string token)
     {
+        if (!_access.CanProposeTranslations(Context.User.Id, CallerRoles))
+        {
+            await RespondAsync(TranslatorOnlyText, ephemeral: true);
+            return;
+        }
+
         // Форму показуємо одразу: на відповідь є 3 секунди, а перевірка запису в хмарній БД може тривати довше.
         // Застарілий токен зловить Submit і покаже StaleText.
-        return RespondWithModalAsync<ProposalModal>(CustomIds.Modal(token));
+        await RespondWithModalAsync<ProposalModal>(CustomIds.Modal(token));
     }
 
     [ModalInteraction(CustomIds.ModalPattern)]
     public async Task Submit(string token, ProposalModal modal)
     {
+        if (!_access.CanProposeTranslations(Context.User.Id, CallerRoles))
+        {
+            await RespondAsync(TranslatorOnlyText, ephemeral: true);
+            return;
+        }
+
         await DeferAsync(ephemeral: true);
         EntryDetails? details = await Task.Run(() => _catalog.FindByToken(token));
         if (details is null)
@@ -68,7 +99,31 @@ public class EntryComponentModule : InteractionModuleBase<SocketInteractionConte
             return;
         }
 
-        await FollowupAsync(EntryTextFormatter.ProposalReply(outcome), ephemeral: true, allowedMentions: AllowedMentions.None);
+        bool addedToVoting = false;
+        if (outcome.Success && outcome.Proposal is not null && outcome.State == EntryState.Voting)
+        {
+            PollOptionAddResult add = await Task.Run(() =>
+                _entries.AddProposalToVoting(details.Info.EntryKey, outcome.Proposal));
+            addedToVoting = add == PollOptionAddResult.Added;
+            if (addedToVoting)
+            {
+                var poll = _registry.OpenPolls()
+                    .FirstOrDefault(p => string.Equals(p.SubjectKey, details.Info.EntryKey, StringComparison.Ordinal));
+                if (poll is not null)
+                {
+                    try
+                    {
+                        await _polls.RefreshAsync(poll);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"[proposal] не вдалося оновити повідомлення голосування: {ex.Message}");
+                    }
+                }
+            }
+        }
+
+        await FollowupAsync(EntryTextFormatter.ProposalReply(outcome, addedToVoting), ephemeral: true, allowedMentions: AllowedMentions.None);
     }
 
     [ComponentInteraction(CustomIds.ContextPattern)]

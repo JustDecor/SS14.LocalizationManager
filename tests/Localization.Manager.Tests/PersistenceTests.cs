@@ -31,6 +31,8 @@ public sealed class PersistenceTests
 
         public void MetadataSet(Guid pollId, string key, string value) => Inner.MetadataSet(pollId, key, value);
 
+        public void OptionsUpdated(Guid pollId, IReadOnlyList<PollOption> options) => Inner.OptionsUpdated(pollId, options);
+
         public IReadOnlyList<PollSnapshot> LoadAll() => Inner.LoadAll();
     }
 

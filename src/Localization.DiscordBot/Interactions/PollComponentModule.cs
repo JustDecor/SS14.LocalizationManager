@@ -2,6 +2,7 @@ using Discord;
 using Discord.Interactions;
 using Localization.DiscordBot.Formatting;
 using Localization.DiscordBot.Services;
+using Localization.Manager.Points;
 using Localization.Manager.Voting;
 
 namespace Localization.DiscordBot.Interactions;
@@ -19,17 +20,20 @@ public class PollComponentModule : InteractionModuleBase<SocketInteractionContex
     private readonly PollRegistry _registry;
     private readonly PollMessagePublisher _publisher;
     private readonly AccessPolicy _access;
+    private readonly PointsLedger _points;
 
     public PollComponentModule(
         VoteEngine engine,
         PollRegistry registry,
         PollMessagePublisher publisher,
-        AccessPolicy access)
+        AccessPolicy access,
+        PointsLedger points)
     {
         _engine = engine;
         _registry = registry;
         _publisher = publisher;
         _access = access;
+        _points = points;
     }
 
     private IReadOnlyCollection<ulong> CallerRoles =>
@@ -94,9 +98,11 @@ public class PollComponentModule : InteractionModuleBase<SocketInteractionContex
             return;
         }
 
-        var voter = new Voter(
-            Context.User.Id.ToString(),
-            CallerRoles.Select(r => r.ToString()).ToArray());
+        // Групи голосуючого: ID ролей і власний ID (адміни за user ID теж мають повну вагу).
+        string[] groups = CallerRoles.Select(r => r.ToString())
+            .Append(Context.User.Id.ToString())
+            .ToArray();
+        var voter = new Voter(Context.User.Id.ToString(), groups);
 
         CastResult result;
         try
@@ -116,6 +122,7 @@ public class PollComponentModule : InteractionModuleBase<SocketInteractionContex
 
         if (result.Status is CastStatus.Accepted or CastStatus.Changed)
         {
+            _points.AwardVote(Context.User.Id.ToString());
             try
             {
                 await _publisher.RefreshAsync(poll);

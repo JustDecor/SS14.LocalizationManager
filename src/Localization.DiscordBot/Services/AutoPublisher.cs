@@ -1,34 +1,52 @@
+using System.Globalization;
 using Localization.DiscordBot.Configuration;
 using Localization.Manager.Translation;
 
 namespace Localization.DiscordBot.Services;
 
 /// <summary>
-/// Автоматична публікація: раз на <c>AUTO_PUBLISH_MINUTES</c> бере перший запис черги, який ще не публікувався
-/// в цьому запуску, і надсилає його в <c>DISCORD_POLL_CHANNEL_ID</c> (голосування або картку). Мета — гравці
-/// одразу бачать готові варіанти й вибирають серед них, а не пишуть нові. Показані ключі тримаються в пам'яті:
-/// після перезапуску бот може показати запис ще раз.
+/// Автоматична публікація: раз на <c>AUTO_PUBLISH_MINUTES</c> бере перший запис черги й надсилає його
+/// в <c>DISCORD_POLL_CHANNEL_ID</c> (голосування або картку). Мета — гравці одразу бачать готові варіанти
+/// й вибирають серед них, а не пишуть нові. Показані записи позначаються в сховищі часу показу
+/// (<see cref="IEntryShowStore"/>), тому черга не показує їх повторно до спливу паузи, навіть після перезапуску.
+/// Стан і період, змінені командою, зберігаються в <see cref="IBotSettingsStore"/>.
 /// </summary>
 public sealed class AutoPublisher
 {
+    public const string EnabledKey = "automation.enabled";
+    public const string IntervalMinutesKey = "automation.minutes";
+
     private const int ScanLimit = 25;
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     private readonly EntryCommandService _entries;
     private readonly EntryPublisher _publisher;
     private readonly BotOptions _options;
-    private readonly HashSet<string> _published = new(StringComparer.Ordinal);
+    private readonly IBotSettingsStore? _settings;
+    private readonly IAuditLog? _audit;
+    private readonly TimeProvider _time;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private volatile bool _enabled;
     private TimeSpan _interval;
 
-    public AutoPublisher(EntryCommandService entries, EntryPublisher publisher, BotOptions options)
+    public AutoPublisher(
+        EntryCommandService entries,
+        EntryPublisher publisher,
+        BotOptions options,
+        IBotSettingsStore? settings = null,
+        IAuditLog? audit = null,
+        TimeProvider? time = null)
     {
         _entries = entries ?? throw new ArgumentNullException(nameof(entries));
         _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _settings = settings;
+        _audit = audit;
+        _time = time ?? TimeProvider.System;
         _interval = options.AutoPublishInterval;
         _enabled = _interval > TimeSpan.Zero && options.PollChannelId is not null;
+        ApplyStored();
     }
 
     public bool Enabled => _enabled;
@@ -39,8 +57,11 @@ public sealed class AutoPublisher
 
     public TranslationQueueOptions QueueOptions => _options.Queue;
 
-    /// <summary>Увімкнути або вимкнути автоматизацію без перезапуску (не зберігається на диск).</summary>
-    public void Configure(bool enabled, TimeSpan? interval = null)
+    /// <summary>
+    /// Увімкнути або вимкнути автоматизацію без перезапуску. Зміна зберігається в <see cref="IBotSettingsStore"/>
+    /// і переживає перезапуск, якщо є БД.
+    /// </summary>
+    public void Configure(bool enabled, TimeSpan? interval = null, string? actor = null)
     {
         if (interval is { } value && value > TimeSpan.Zero)
         {
@@ -48,6 +69,54 @@ public sealed class AutoPublisher
         }
 
         _enabled = enabled && ChannelId is not null && _interval > TimeSpan.Zero;
+
+        if (_settings is not null)
+        {
+            DateTimeOffset now = _time.GetUtcNow();
+            string who = actor ?? "system";
+            _settings.Set(EnabledKey, _enabled ? "true" : "false", who, now);
+            if (interval is not null)
+            {
+                _settings.Set(IntervalMinutesKey, _interval.TotalMinutes.ToString("0.###", Inv), who, now);
+            }
+        }
+
+        _audit?.Record(new AuditEntry(
+            actor ?? "system",
+            "automation",
+            null,
+            $"увімкнено: {_enabled}; період: {_interval.TotalMinutes.ToString("0.#", Inv)} хв",
+            _time.GetUtcNow()));
+    }
+
+    private void ApplyStored()
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        string? storedEnabled = _settings.Get(EnabledKey);
+        string? storedMinutes = _settings.Get(IntervalMinutesKey);
+        bool hasStored = false;
+
+        if (bool.TryParse(storedEnabled, out bool enabled))
+        {
+            _enabled = enabled;
+            hasStored = true;
+        }
+
+        if (double.TryParse(storedMinutes, NumberStyles.Float, Inv, out double minutes)
+            && minutes is >= 0 and <= 1440)
+        {
+            _interval = TimeSpan.FromMinutes(minutes);
+            hasStored = true;
+        }
+
+        if (hasStored)
+        {
+            _enabled = _enabled && ChannelId is not null && _interval > TimeSpan.Zero;
+        }
     }
 
     /// <summary>Опублікувати наступний запис черги один раз. Null, якщо публікувати нічого або не дозволено.</summary>
@@ -61,8 +130,10 @@ public sealed class AutoPublisher
         await _gate.WaitAsync();
         try
         {
+            // Черга вже відкидає записи, показані останнім часом (пауза повторного показу),
+            // тому перший запис — це справді наступний кандидат.
             IReadOnlyList<QueueItem> queue = await Task.Run(() => _entries.GetQueue(ScanLimit, _options.Queue));
-            QueueItem? next = queue.FirstOrDefault(i => !_published.Contains(i.Entry.EntryKey));
+            QueueItem? next = queue.FirstOrDefault();
             if (next is null)
             {
                 return null;
@@ -70,8 +141,6 @@ public sealed class AutoPublisher
 
             string key = next.Entry.EntryKey;
             EntryPublishOutcome outcome = await _publisher.PublishAsync(key, channelId, actor);
-            // Відмова (затверджено, уже голосування) теж більше не цікава до кінця запуску.
-            _published.Add(key);
             return new AutoPublishOutcome(key, outcome);
         }
         finally

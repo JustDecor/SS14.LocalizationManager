@@ -10,10 +10,27 @@
 | `syntax` | Junk, який парсер не розібрав | `FTL001` |
 | `duplicates` | другий і наступні записи з тим самим id | `FTL002` |
 | `validation` | втрачена або зайва змінна, розбалансована розмітка | `VAL001`, `VAL002`, `VAL007` |
+| `unmatched` | ключі перекладу, яких немає в головному en-US | `VAL009` |
 
 Попередження, закоментовані рядки `#слово` (`FTL102`) і записи, прийняті в режимі сумісності SS14 (`FTL101`), не чіпаються.
 
 Гранулярність — цілий запис. Якщо помилка в атрибуті, коментується весь message.
+
+## Швидке очищення української локалізації
+
+`--quick` вмикає всі категорії (`syntax`, `duplicates`, `validation`, `unmatched`) і режим `remove`.
+Потрібен `--against <en-US>`. Так файли одразу позбуваються синтаксичних помилок, битих конструкцій
+і зайвих ключів, яких немає в головному англійському джерелі.
+
+```bash
+# Спочатку dry-run — подивитися, що буде видалено
+localization clean path/to/uk-UA --quick --against path/to/en-US
+
+# Застосувати: резервні копії створюються автоматично
+localization clean path/to/uk-UA --quick --against path/to/en-US --apply
+```
+
+Щоб залишити видалені блоки закоментованими замість видалення, додайте `--mode comment`.
 
 ## Режими
 
@@ -53,8 +70,9 @@ dotnet run --project src/Localization.Cli -- clean path/to/uk-UA --apply --outpu
 | Параметр | Значення |
 |---|---|
 | `--mode comment\|remove` | режим очищення |
-| `--categories` | `syntax`, `duplicates`, `validation`, `all` |
-| `--against <шлях>` | англійський оригінал; потрібен для `validation` |
+| `--categories` | `syntax`, `duplicates`, `validation`, `unmatched`, `all` |
+| `--quick` | усі категорії + режим `remove` (потрібен `--against`) |
+| `--against <шлях>` | англійський оригінал; потрібен для `validation` і `unmatched` |
 | `--apply` | записати зміни |
 | `--output-dir <каталог>` | писати очищені копії сюди |
 | `--backup-dir <каталог>` | куди класти резервні копії |

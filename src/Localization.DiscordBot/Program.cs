@@ -8,6 +8,8 @@ using Localization.DiscordBot.Interactions;
 using Localization.Database;
 using Localization.Database.Polls;
 using Localization.Database.Translation;
+using Localization.Manager.Points;
+using Localization.Manager.Reporting;
 using Localization.Manager.Translation;
 using Localization.DiscordBot.Services;
 using Localization.Manager.Voting;
@@ -94,22 +96,50 @@ public static class Program
         IDecisionStore decisions;
         IProposalStore proposals;
         IEntryCatalog entryCatalog;
+        ISnapshotStore snapshots;
+        IScanStatusStore? scanStatus;
+        IEntryShowStore shows;
+        ICandidateRejectionStore rejections;
+        IEntryTagStore? tags;
+        IBotSettingsStore settings;
+        IAuditLog audit;
         if (contextFactory is not null)
         {
             decisions = new EfDecisionStore(contextFactory);
             proposals = new EfProposalStore(contextFactory);
-            entryCatalog = new DbEntryCatalog(contextFactory, proposals, registry);
+            shows = new EfEntryShowStore(contextFactory);
+            rejections = new EfCandidateRejectionStore(contextFactory);
+            tags = new EfEntryTagStore(contextFactory);
+            settings = new EfBotSettingsStore(contextFactory);
+            audit = new EfAuditLog(contextFactory);
+            entryCatalog = new DbEntryCatalog(contextFactory, proposals, registry, shows: shows, rejections: rejections);
+            snapshots = new EfSnapshotStore(contextFactory);
+            scanStatus = new EfScanStatusStore(contextFactory);
         }
         else
         {
             decisions = new InMemoryDecisionStore();
             proposals = new InMemoryProposalStore();
+            shows = new InMemoryEntryShowStore();
+            rejections = new InMemoryCandidateRejectionStore();
+            tags = null;
+            settings = new InMemoryBotSettingsStore();
+            audit = new InMemoryAuditLog();
             entryCatalog = new InMemoryEntryCatalog(Array.Empty<EntryDetails>());
+            snapshots = new InMemorySnapshotStore();
+            scanStatus = null;
             Console.Error.WriteLine("[bot] УВАГА: без бази даних каталог записів порожній — /localization не знаходитиме записів.");
         }
 
+        if (options.WeeklyReportInterval > TimeSpan.Zero && contextFactory is null)
+        {
+            Console.Error.WriteLine(
+                "[bot] УВАГА: щотижневий звіт без LOCALIZATION_DB_CONNECTION — знімки живуть лише в пам'яті й зникають після перезапуску.");
+        }
+
         var workflow = new TranslationWorkflow(engine, registry, decisions);
-        var entryCommands = new EntryCommandService(entryCatalog, workflow, decisions);
+        var entryCommands = new EntryCommandService(entryCatalog, workflow, decisions,
+            rejections: rejections, proposals: proposals, tags: tags, audit: audit);
         var proposalService = new ProposalService(entryCatalog, proposals, new FtlProposalValidator());
         Console.WriteLine(options.RecreateDeletedPolls
             ? "[bot] Відновлення видалених голосувань: увімкнено (POLL_RECREATE_DELETED=true)."
@@ -121,6 +151,18 @@ public static class Program
         else
             Console.WriteLine("[bot] Іконки прототипів: вимкнено (GAME_RESOURCES_PATH не задано).");
 
+        var points = new PointsLedger(options.PointsFile);
+        if (options.PointsFile is not null)
+            Console.WriteLine($"[bot] Бали активності: {options.PointsFile}.");
+        else
+            Console.WriteLine("[bot] Бали активності: лише в пам'яті (POINTS_FILE не задано).");
+
+        Console.WriteLine(options.TranslatorRoleIds.Count > 0
+            ? $"[bot] Роль перекладача: увімкнено (ролі: {string.Join(", ", options.TranslatorRoleIds.OrderBy(x => x))})."
+            : "[bot] Роль перекладача: вимкнено (TRANSLATOR_ROLE_IDS порожній).");
+        if (options.CommunityPreset is not null)
+            Console.WriteLine($"[bot] Пресет спільноти: {options.CommunityPreset}.");
+
         await using var services = new ServiceCollection()
             .AddSingleton(options)
             .AddSingleton(engine)
@@ -129,9 +171,24 @@ public static class Program
             .AddSingleton(entryCatalog)
             .AddSingleton(entryCommands)
             .AddSingleton(proposalService)
+            .AddSingleton(shows)
+            .AddSingleton(rejections)
+            .AddSingleton(settings)
+            .AddSingleton(audit)
             .AddSingleton(iconProvider)
+            .AddSingleton(points)
+            .AddSingleton<TranslatorOnboarding>()
             .AddSingleton<EntryPublisher>()
             .AddSingleton<AutoPublisher>()
+            .AddSingleton<IReportSender, DiscordReportSender>()
+            .AddSingleton(sp => new WeeklyReportScheduler(
+                sp.GetRequiredService<IReportSender>(),
+                entryCommands,
+                snapshots,
+                proposals,
+                points,
+                options,
+                scanStatus))
             .AddSingleton<AccessPolicy>()
             .AddSingleton(new DiscordSocketConfig
             {
@@ -221,6 +278,18 @@ public static class Program
         else
         {
             Console.WriteLine("[bot] Автопублікацію вимкнено (AUTO_PUBLISH_MINUTES=0 або немає DISCORD_POLL_CHANNEL_ID).");
+        }
+
+        // Щотижневий звіт: планувальник сам створює знімки прогресу й надсилає звіт у канал.
+        WeeklyReportScheduler weeklyReport = services.GetRequiredService<WeeklyReportScheduler>();
+        if (weeklyReport.Enabled)
+        {
+            Console.WriteLine($"[bot] Щотижневий звіт: кожні {weeklyReport.Interval.TotalDays:0.#} дн. у канал {weeklyReport.ChannelId}.");
+            _ = weeklyReport.RunAsync(cts.Token);
+        }
+        else
+        {
+            Console.WriteLine("[bot] Щотижневий звіт вимкнено (WEEKLY_REPORT_DAYS=0 або немає каналу).");
         }
 
         Console.WriteLine("[bot] Запущено. Ctrl+C для зупинки.");

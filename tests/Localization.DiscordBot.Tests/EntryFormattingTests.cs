@@ -105,7 +105,10 @@ public class EntryFormattingTests
         var ok = new ProposalOutcome(ProposalResult.Accepted, proposal, Array.Empty<string>(), new[] { "VAL005: функції" }, EntryState.Voting);
         string okText = EntryTextFormatter.ProposalReply(ok);
         Assert.True(okText.StartsWith("✅", StringComparison.Ordinal));
-        Assert.True(okText.Contains("VAL005", StringComparison.Ordinal) && okText.Contains("наступне", StringComparison.Ordinal));
+        Assert.True(okText.Contains("VAL005", StringComparison.Ordinal) && okText.Contains("Голосування вже триває", StringComparison.Ordinal));
+
+        string addedText = EntryTextFormatter.ProposalReply(ok, addedToVoting: true);
+        Assert.Contains("додано варіантом", addedText, StringComparison.Ordinal);
     }
 
     [Fact]

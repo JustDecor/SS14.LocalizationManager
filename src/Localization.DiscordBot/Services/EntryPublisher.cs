@@ -1,5 +1,6 @@
 using Discord;
 using Discord.WebSocket;
+using Localization.DiscordBot.Configuration;
 using Localization.DiscordBot.Formatting;
 using Localization.Manager.Translation;
 using Localization.Manager.Voting;
@@ -28,14 +29,25 @@ public sealed class EntryPublisher
     private readonly PollMessagePublisher _polls;
     private readonly VoteEngine _engine;
     private readonly EntryIconProvider? _icons;
+    private readonly BotOptions? _options;
+    private readonly IEntryShowStore? _shows;
 
-    public EntryPublisher(DiscordSocketClient client, EntryCommandService entries, PollMessagePublisher polls, VoteEngine engine, EntryIconProvider? icons = null)
+    public EntryPublisher(
+        DiscordSocketClient client,
+        EntryCommandService entries,
+        PollMessagePublisher polls,
+        VoteEngine engine,
+        EntryIconProvider? icons = null,
+        BotOptions? options = null,
+        IEntryShowStore? shows = null)
     {
         _client = client;
         _entries = entries;
         _polls = polls;
         _engine = engine;
         _icons = icons;
+        _options = options;
+        _shows = shows;
     }
 
     public async Task<EntryPublishOutcome> PublishAsync(string entryKey, ulong channelId, string createdBy)
@@ -74,6 +86,7 @@ public sealed class EntryPublisher
                 allowedMentions: AllowedMentions.None);
         }
 
+        _shows?.MarkShown(view.EntryKey, DateTimeOffset.UtcNow);
         return new EntryPublishOutcome(EntryPublishKind.Card, "Картку запису опубліковано.");
     }
 
@@ -82,7 +95,8 @@ public sealed class EntryPublisher
         StartVotingOutcome started;
         try
         {
-            started = await Task.Run(() => _entries.StartVoting(view.EntryKey, createdBy, new VotePolicy(), EntryTextFormatter.PollDescription(view)));
+            VotePolicy policy = _options?.WithVoterWeights(_options.ApplyCommunityPreset(new VotePolicy())) ?? new VotePolicy();
+            started = await Task.Run(() => _entries.StartVoting(view.EntryKey, createdBy, policy, EntryTextFormatter.PollDescription(view)));
         }
         catch (PollConflictException ex)
         {
@@ -105,6 +119,7 @@ public sealed class EntryPublisher
             return new EntryPublishOutcome(EntryPublishKind.Refused, $"Не вдалося опублікувати голосування: {ex.Message}");
         }
 
+        _shows?.MarkShown(view.EntryKey, DateTimeOffset.UtcNow);
         return new EntryPublishOutcome(EntryPublishKind.Voting, $"Голосування створено: `{poll.ShortId}`.", poll);
     }
 }

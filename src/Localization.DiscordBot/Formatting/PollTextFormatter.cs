@@ -37,6 +37,8 @@ public static class PollTextFormatter
             parts.Add("проходять усі варіанти вище порога");
         if (p.EligibleGroups.Count > 0)
             parts.Add("голосують лише учасники з дозволених ролей");
+        if (p.FullWeightRoleIds.Count > 0)
+            parts.Add($"вага голосу без ролі: {FormatPercent(p.DefaultVoterWeight)}");
         if (!p.AuthorCanVote)
             parts.Add("автор не голосує");
 
@@ -62,12 +64,14 @@ public static class PollTextFormatter
         return string.Join(", ", optionIds.Select(id => map.TryGetValue(id, out var label) ? label : id));
     }
 
-    public static string Bar(int votes, int voters, int width = 10)
+    public static string Bar(int votes, int voters, int width = 10) => Bar((decimal)votes, (decimal)voters, width);
+
+    public static string Bar(decimal votes, decimal voters, int width = 10)
     {
-        if (voters <= 0)
+        if (voters <= 0m)
             return new string('░', width);
 
-        var filled = (int)Math.Round(votes * (double)width / voters);
+        var filled = (int)Math.Round(votes * width / voters);
         filled = Math.Clamp(filled, 0, width);
         return new string('█', filled) + new string('░', width - filled);
     }
@@ -78,11 +82,13 @@ public static class PollTextFormatter
         var labels = poll.Options.ToDictionary(o => o.Id, o => o.Label, StringComparer.Ordinal);
         var winners = markWinners ? result.WinnerOptionIds.ToHashSet(StringComparer.Ordinal) : new HashSet<string>();
 
+        decimal totalWeight = result.TotalWeight is { } tw && tw > 0m ? tw : result.VoterCount;
         return result.Tallies.Select(t =>
         {
-            var pct = result.VoterCount == 0 ? 0m : Math.Round(t.Votes * 100m / result.VoterCount, 1);
+            decimal votes = t.Weight > 0m ? t.Weight : t.Votes;
+            var pct = totalWeight == 0m ? 0m : Math.Round(votes * 100m / totalWeight, 1);
             var mark = winners.Contains(t.OptionId) ? "🏆" : "▫️";
-            return $"{mark} {labels[t.OptionId]} — {t.Votes} ({FormatPercent(pct)}%) {Bar(t.Votes, result.VoterCount)}";
+            return $"{mark} {labels[t.OptionId]} — {FormatPercent(votes)} ({FormatPercent(pct)}%) {Bar(votes, totalWeight)}";
         }).ToList();
     }
 

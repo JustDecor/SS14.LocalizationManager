@@ -3,6 +3,7 @@ using Discord.Interactions;
 using Localization.DiscordBot.Configuration;
 using Localization.DiscordBot.Formatting;
 using Localization.DiscordBot.Services;
+using Localization.Manager.Points;
 using Localization.Manager.Translation;
 
 namespace Localization.DiscordBot.Commands;
@@ -18,12 +19,52 @@ public class LocalizationModule : InteractionModuleBase<SocketInteractionContext
     private readonly EntryCommandService _entries;
     private readonly BotOptions _options;
     private readonly EntryIconProvider _icons;
+    private readonly AccessPolicy _access;
+    private readonly PointsLedger _points;
 
-    public LocalizationModule(EntryCommandService entries, BotOptions options, EntryIconProvider icons)
+    public LocalizationModule(
+        EntryCommandService entries,
+        BotOptions options,
+        EntryIconProvider icons,
+        AccessPolicy access,
+        PointsLedger points)
     {
         _entries = entries;
         _options = options;
         _icons = icons;
+        _access = access;
+        _points = points;
+    }
+
+    private IReadOnlyCollection<ulong> CallerRoles =>
+        (Context.User as IGuildUser)?.RoleIds ?? Array.Empty<ulong>();
+
+    [SlashCommand("leaderboard", "Топ активних учасників за балами")]
+    public async Task Leaderboard([Summary("limit", "Скільки показати (1–25)")] int? limit = null)
+    {
+        IReadOnlyList<PointsEntry> top = _points.Top(limit ?? 10);
+        await RespondAsync(EntryTextFormatter.LeaderboardText(top), ephemeral: true, allowedMentions: AllowedMentions.None);
+    }
+
+    [SlashCommand("translator", "Правила й міні-тест для ролі перекладача")]
+    public async Task Translator()
+    {
+        if (!_access.TranslatorRoleEnabled)
+        {
+            await RespondAsync("ℹ️ Роль перекладача не налаштована (TRANSLATOR_ROLE_IDS порожній) — обмеження вимкнено.", ephemeral: true);
+            return;
+        }
+
+        if (_access.IsTranslator(Context.User.Id, CallerRoles))
+        {
+            await RespondAsync("✅ У вас уже є роль перекладача.", ephemeral: true);
+            return;
+        }
+
+        var components = new ComponentBuilder()
+            .WithButton("Пройти міні-тест", CustomIds.TranslatorStart, ButtonStyle.Primary)
+            .Build();
+        await RespondAsync(TranslatorOnboarding.RulesText, components: components, ephemeral: true, allowedMentions: AllowedMentions.None);
     }
 
     [SlashCommand("entry", "Показати запис: оригінал, варіанти, стан")]
@@ -85,19 +126,25 @@ public class LocalizationModule : InteractionModuleBase<SocketInteractionContext
         private readonly AccessPolicy _access;
         private readonly BotOptions _options;
         private readonly AutoPublisher _automation;
+        private readonly PointsLedger _points;
+        private readonly IAuditLog _audit;
 
         public AdminGroup(
             EntryCommandService entries,
             EntryPublisher publisher,
             AccessPolicy access,
             BotOptions options,
-            AutoPublisher automation)
+            AutoPublisher automation,
+            PointsLedger points,
+            IAuditLog audit)
         {
             _entries = entries;
             _publisher = publisher;
             _access = access;
             _options = options;
             _automation = automation;
+            _points = points;
+            _audit = audit;
         }
 
         private bool IsAdmin =>
@@ -136,7 +183,114 @@ public class LocalizationModule : InteractionModuleBase<SocketInteractionContext
             string text = outcome.Success
                 ? "✅ Затверджено:\n" + EntryTextFormatter.CodeBlock(chosen.Text, 900)
                 : "❌ " + (outcome.Reason is { } reason ? EntryCommandService.Explain(reason) : outcome.Result.ToString());
+            if (outcome.Success && chosen.Origin == CandidateOrigin.User
+                && ulong.TryParse(chosen.SourceName, out ulong authorId))
+            {
+                _points.AwardApprovedProposal(authorId.ToString());
+                text += $"\n+{PointsLedger.ApprovedProposalPoints} балів автору <@{authorId}>.";
+            }
             await FollowupAsync(text, ephemeral: true, allowedMentions: AllowedMentions.None);
+        }
+
+        [SlashCommand("reject", "Відхилити варіант перекладу (не брати участі у виборі)")]
+        public async Task Reject(
+            [Summary("entry", "Ключ запису")] string entry,
+            [Summary("variant", "Номер варіанта зі списку /localization entry")] int variant,
+            [Summary("reason", "Причина відхилення")] string? reason = null)
+        {
+            if (!IsAdmin)
+            {
+                await RespondAsync("⛔ Лише для адміністраторів.", ephemeral: true);
+                return;
+            }
+
+            await DeferAsync(ephemeral: true);
+            EntryView? view = await Task.Run(() => _entries.Describe(entry));
+            if (view is null)
+            {
+                await FollowupAsync("❌ Такого запису немає в поточному англійському джерелі.", ephemeral: true);
+                return;
+            }
+
+            if (variant < 1 || variant > view.Candidates.Count)
+            {
+                await FollowupAsync($"❌ Номер варіанта має бути від 1 до {view.Candidates.Count}.", ephemeral: true);
+                return;
+            }
+
+            CandidateLine chosen = view.Candidates[variant - 1];
+            AdminActionOutcome outcome = await Task.Run(() =>
+                _entries.AdminReject(view.EntryKey, chosen.CandidateId, Context.User.Id.ToString(), isAdmin: true, reason));
+            string text = outcome.Success
+                ? "✅ Варіант відхилено."
+                : "❌ " + EntryCommandService.Explain(outcome.Result);
+            await FollowupAsync(text, ephemeral: true, allowedMentions: AllowedMentions.None);
+        }
+
+        [SlashCommand("reopen", "Відкрити запис знову: зняти відхилення, тег і затвердження")]
+        public async Task Reopen(
+            [Summary("entry", "Ключ запису")] string entry,
+            [Summary("comment", "Причина або коментар")] string? comment = null)
+        {
+            if (!IsAdmin)
+            {
+                await RespondAsync("⛔ Лише для адміністраторів.", ephemeral: true);
+                return;
+            }
+
+            await DeferAsync(ephemeral: true);
+            AdminActionOutcome outcome = await Task.Run(() =>
+                _entries.AdminReopen(entry, Context.User.Id.ToString(), isAdmin: true, comment));
+            string text = outcome.Success
+                ? "✅ Запис відкрито знову."
+                : "❌ " + EntryCommandService.Explain(outcome.Result);
+            await FollowupAsync(text, ephemeral: true, allowedMentions: AllowedMentions.None);
+        }
+
+        [SlashCommand("review", "Поставити або зняти тег ManualReview")]
+        public async Task Review(
+            [Summary("entry", "Ключ запису")] string entry,
+            [Summary("state", "on або off")] string state = "on")
+        {
+            if (!IsAdmin)
+            {
+                await RespondAsync("⛔ Лише для адміністраторів.", ephemeral: true);
+                return;
+            }
+
+            bool? enabled = state?.Trim().ToLowerInvariant() switch
+            {
+                "on" or "true" or "1" => true,
+                "off" or "false" or "0" => false,
+                _ => null,
+            };
+            if (enabled is null)
+            {
+                await RespondAsync("❌ Використайте on або off.", ephemeral: true);
+                return;
+            }
+
+            await DeferAsync(ephemeral: true);
+            AdminActionOutcome outcome = await Task.Run(() =>
+                _entries.AdminReview(entry, enabled.Value, Context.User.Id.ToString(), isAdmin: true));
+            string text = outcome.Success
+                ? (enabled.Value ? "✅ Тег ManualReview поставлено." : "✅ Тег ManualReview знято.")
+                : "❌ " + EntryCommandService.Explain(outcome.Result);
+            await FollowupAsync(text, ephemeral: true, allowedMentions: AllowedMentions.None);
+        }
+
+        [SlashCommand("audit", "Останні дії адміністраторів")]
+        public async Task Audit([Summary("limit", "Скільки записів показати (1–25)")] int? limit = null)
+        {
+            if (!IsAdmin)
+            {
+                await RespondAsync("⛔ Лише для адміністраторів.", ephemeral: true);
+                return;
+            }
+
+            await DeferAsync(ephemeral: true);
+            IReadOnlyList<AuditEntry> entries = await Task.Run(() => _audit.Recent(limit ?? 10));
+            await FollowupAsync(EntryTextFormatter.AuditText(entries), ephemeral: true, allowedMentions: AllowedMentions.None);
         }
 
         [SlashCommand("publish", "Опублікувати запис у каналі (без аргументу — перший із черги)")]
@@ -207,10 +361,11 @@ public class LocalizationModule : InteractionModuleBase<SocketInteractionContext
                         return;
                     }
 
-                    _automation.Configure(true, minutes is > 0 ? TimeSpan.FromMinutes(Math.Min(minutes.Value, 1440)) : null);
+                    _automation.Configure(true, minutes is > 0 ? TimeSpan.FromMinutes(Math.Min(minutes.Value, 1440)) : null,
+                        Context.User.Id.ToString());
                     break;
                 case "off":
-                    _automation.Configure(false);
+                    _automation.Configure(false, actor: Context.User.Id.ToString());
                     break;
                 case "show":
                     break;
@@ -224,6 +379,6 @@ public class LocalizationModule : InteractionModuleBase<SocketInteractionContext
 
         private string SettingsText() => EntryTextFormatter.SettingsText(
             _options.Queue, _options.QueueDefaultLimit, _automation.Enabled, _automation.Interval, _automation.ChannelId,
-            _options.RecreateDeletedPolls);
+            _options.RecreateDeletedPolls, _options.WeeklyReportInterval, _options.WeeklyReportTargetChannelId);
     }
 }

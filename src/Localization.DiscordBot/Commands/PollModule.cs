@@ -114,6 +114,8 @@ public class PollModule : InteractionModuleBase<SocketInteractionContext>
                 overrides,
                 string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
                 string.IsNullOrWhiteSpace(subject) ? null : subject.Trim());
+            // Пресет порогів і формула ваги голосів фіксуються в політиці під час створення.
+            request = request with { Policy = _options.WithVoterWeights(_options.ApplyCommunityPreset(request.Policy)) };
 
             poll = _registry.Create(request);
         }

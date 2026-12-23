@@ -37,6 +37,9 @@ public interface IPollStore
 
     void MetadataSet(Guid pollId, string key, string value);
 
+    /// <summary>Замінює список варіантів відкритого голосування (доданий варіант під час голосування).</summary>
+    void OptionsUpdated(Guid pollId, IReadOnlyList<PollOption> options);
+
     /// <summary>Усі збережені голосування (відкриті й закриті) для відновлення при старті.</summary>
     IReadOnlyList<PollSnapshot> LoadAll();
 }
@@ -49,7 +52,7 @@ public sealed class InMemoryPollStore : IPollStore
 {
     private sealed class Row
     {
-        public required PollSnapshot Header { get; init; }
+        public required PollSnapshot Header { get; set; }
         public PollStatus Status { get; set; }
         public DateTimeOffset? ClosedAt { get; set; }
         public List<BallotRecord> Ballots { get; } = new();
@@ -95,6 +98,15 @@ public sealed class InMemoryPollStore : IPollStore
     public void MetadataSet(Guid pollId, string key, string value)
     {
         lock (_gate) { Get(pollId).Metadata[key] = value; }
+    }
+
+    public void OptionsUpdated(Guid pollId, IReadOnlyList<PollOption> options)
+    {
+        lock (_gate)
+        {
+            Row row = Get(pollId);
+            row.Header = row.Header with { Options = options.ToArray() };
+        }
     }
 
     public IReadOnlyList<PollSnapshot> LoadAll()

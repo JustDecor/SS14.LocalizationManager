@@ -9,7 +9,8 @@
 - **Repository Scanner** — порівняння локалей кількох Git-джерел і збирання кандидатів перекладу.
 - **YAML-прототипи** — генерація стандартних FTL-ключів з `Resources/Prototypes` без зміни YAML.
 - **Каталог у PostgreSQL** — записи, кандидати, рішення, історія сканувань.
-- **Discord-бот** — публікація записів, голосування, картки з іконками прототипів, черга перекладу.
+- **Discord-бот** — публікація записів, голосування, картки з іконками прототипів, черга перекладу, роль перекладача й лідерборд.
+- **Експорт** — затверджені переклади у `.ftl`-файли зі збереженням структури папок і переліком джерел.
 
 ## Вимоги
 
@@ -39,6 +40,12 @@ dotnet run --project src/Localization.Cli -- prototypes path/to/Resources/Protot
 
 # Очищення FTL (за замовчуванням dry-run)
 dotnet run --project src/Localization.Cli -- clean path/to/uk-UA --against path/to/en-US
+
+# Швидке очищення: syntax + duplicates + validation + unmatched, режим remove
+dotnet run --project src/Localization.Cli -- clean path/to/uk-UA --quick --against path/to/en-US
+
+# Експорт затверджених перекладів у .ftl
+dotnet run --project src/Localization.Cli -- export path/to/out --lang uk-UA
 ```
 
 Бот:

@@ -19,6 +19,18 @@ public sealed class BotOptions
 {
     public required string Token { get; init; }
 
+    /// <summary>
+    /// Ролі перекладачів (<c>TRANSLATOR_ROLE_IDS</c>). Порожньо = опційна фіча вимкнена:
+    /// пропонувати переклади й голосувати з повною вагою можуть усі.
+    /// </summary>
+    public IReadOnlySet<ulong> TranslatorRoleIds { get; init; } = new HashSet<ulong>();
+
+    /// <summary>Файл журналу балів активності (<c>POINTS_FILE</c>). Порожньо = бали лише в пам'яті.</summary>
+    public string? PointsFile { get; init; }
+
+    /// <summary>Пресет порогів для розміру спільноти (<c>COMMUNITY_PRESET</c>): <c>small</c>, <c>large</c> або null.</summary>
+    public string? CommunityPreset { get; init; }
+
     /// <summary>Якщо задано — команди реєструються лише для цього сервера (миттєво). Інакше глобально.</summary>
     public ulong? GuildId { get; init; }
 
@@ -60,6 +72,15 @@ public sealed class BotOptions
     /// <summary>Період автоматичної публікації наступного запису з черги (<c>AUTO_PUBLISH_MINUTES</c>, 0 = вимкнено).</summary>
     public TimeSpan AutoPublishInterval { get; init; } = TimeSpan.Zero;
 
+    /// <summary>Період щотижневого звіту (<c>WEEKLY_REPORT_DAYS</c>, дні; 0 = вимкнено).</summary>
+    public TimeSpan WeeklyReportInterval { get; init; } = TimeSpan.Zero;
+
+    /// <summary>Канал щотижневого звіту (<c>WEEKLY_REPORT_CHANNEL_ID</c>). Порожньо = <see cref="PollChannelId"/>.</summary>
+    public ulong? WeeklyReportChannelId { get; init; }
+
+    /// <summary>Канал, у який надсилається щотижневий звіт.</summary>
+    public ulong? WeeklyReportTargetChannelId => WeeklyReportChannelId ?? PollChannelId;
+
     /// <summary>Налаштування черги для <c>EntryCommandService.GetQueue</c>.</summary>
     public Manager.Translation.TranslationQueueOptions Queue => new()
     {
@@ -68,6 +89,27 @@ public sealed class BotOptions
         DemoteManualReview = QueueDemoteManualReview,
         MinVariants = QueueMinVariants,
     };
+
+    /// <summary>
+    /// Застосовує до політики ваги голосів, якщо роль перекладача налаштована.
+    /// Повну вагу 1.0 мають перекладачі та адміни, решта — <see cref="VotePolicy.DefaultVoterWeight"/> (0.5).
+    /// Формула фіксується в політиці під час створення голосування.
+    /// </summary>
+    public Manager.Voting.VotePolicy WithVoterWeights(Manager.Voting.VotePolicy policy)
+    {
+        if (TranslatorRoleIds.Count == 0)
+            return policy;
+
+        string[] full = TranslatorRoleIds.Concat(AdminRoleIds).Concat(AdminUserIds)
+            .Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return policy with { FullWeightRoleIds = full, DefaultVoterWeight = 0.5m };
+    }
+
+    /// <summary>Застосовує пресет порогів (<see cref="CommunityPreset"/>) до політики голосування.</summary>
+    public Manager.Voting.VotePolicy ApplyCommunityPreset(Manager.Voting.VotePolicy policy) =>
+        Manager.Voting.CommunityPresets.Apply(CommunityPreset, policy);
 
     /// <summary>
     /// Шлях до ресурсів гри (<c>GAME_RESOURCES_PATH</c>): каталог <c>Resources</c> (у ньому <c>Prototypes</c> і
@@ -131,6 +173,7 @@ public sealed class BotOptions
         var adminRoles = IdList("DISCORD_ADMIN_ROLE_IDS");
         var adminUsers = IdList("DISCORD_ADMIN_USER_IDS");
         var creatorRoles = IdList("POLL_CREATOR_ROLE_IDS");
+        var translatorRoles = IdList("TRANSLATOR_ROLE_IDS");
 
         var maxActive = 0;
         var maxRaw = Raw("MAX_ACTIVE_POLLS");
@@ -180,9 +223,21 @@ public sealed class BotOptions
         var queueMinVariants = Number("QUEUE_MIN_VARIANTS", 0, 0, 20);
         var queueDefaultLimit = Number("QUEUE_DEFAULT_LIMIT", 10, 1, 25);
         var autoPublishMinutes = Number("AUTO_PUBLISH_MINUTES", 0, 0, 1440);
+        var weeklyReportDays = Number("WEEKLY_REPORT_DAYS", 0, 0, 365);
+        var weeklyReportChannel = OptionalId("WEEKLY_REPORT_CHANNEL_ID");
+
+        string? communityPreset = Raw("COMMUNITY_PRESET")?.ToLowerInvariant();
+        if (communityPreset is not (null or "small" or "large"))
+        {
+            errors.Add($"COMMUNITY_PRESET: '{communityPreset}' має бути small або large.");
+            communityPreset = null;
+        }
 
         if (autoPublishMinutes > 0 && channelId is null)
             errors.Add("AUTO_PUBLISH_MINUTES: потрібен DISCORD_POLL_CHANNEL_ID — інакше невідомо, куди публікувати.");
+
+        if (weeklyReportDays > 0 && (weeklyReportChannel ?? channelId) is null)
+            errors.Add("WEEKLY_REPORT_DAYS: потрібен WEEKLY_REPORT_CHANNEL_ID або DISCORD_POLL_CHANNEL_ID — інакше невідомо, куди надсилати звіт.");
 
         if (adminRoles.Count == 0 && adminUsers.Count == 0)
             errors.Add("Потрібно задати хоча б одну адмін-роль (DISCORD_ADMIN_ROLE_IDS) або користувача (DISCORD_ADMIN_USER_IDS).");
@@ -198,6 +253,9 @@ public sealed class BotOptions
             AdminRoleIds = adminRoles,
             AdminUserIds = adminUsers,
             PollCreatorRoleIds = creatorRoles,
+            TranslatorRoleIds = translatorRoles,
+            PointsFile = Raw("POINTS_FILE"),
+            CommunityPreset = communityPreset,
             TemplatesPath = Raw("POLL_TEMPLATES_PATH"),
             MaxActivePolls = maxActive,
             CloseCheckInterval = interval,
@@ -208,6 +266,8 @@ public sealed class BotOptions
             QueueMinVariants = queueMinVariants,
             QueueDefaultLimit = queueDefaultLimit,
             AutoPublishInterval = TimeSpan.FromMinutes(autoPublishMinutes),
+            WeeklyReportInterval = TimeSpan.FromDays(weeklyReportDays),
+            WeeklyReportChannelId = weeklyReportChannel,
             GameResourcesPath = Raw("GAME_RESOURCES_PATH"),
             DatabaseConnection = Raw("LOCALIZATION_DB_CONNECTION"),
         };
