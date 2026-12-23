@@ -33,9 +33,10 @@ public sealed class FtlFileCleaner
         }
 
         Dictionary<string, List<ValidationHit>> validationHits = new(StringComparer.Ordinal);
-        if (options.Categories.HasFlag(CleanCategories.Validation))
+        bool unmatched = options.Categories.HasFlag(CleanCategories.Unmatched);
+        if (options.Categories.HasFlag(CleanCategories.Validation) || unmatched)
         {
-            FtlDiagnostic? referenceProblem = CollectValidationHits(path, options.ReferencePath!, validationHits);
+            FtlDiagnostic? referenceProblem = CollectValidationHits(path, options.ReferencePath!, validationHits, unmatched);
             if (referenceProblem is not null)
             {
                 diagnostics.Add(referenceProblem);
@@ -163,7 +164,8 @@ public sealed class FtlFileCleaner
             }
         }
 
-        if (options.Categories.HasFlag(CleanCategories.Validation) && validationHits.TryGetValue(relative, out List<ValidationHit>? hits))
+        if ((options.Categories.HasFlag(CleanCategories.Validation) || options.Categories.HasFlag(CleanCategories.Unmatched))
+            && validationHits.TryGetValue(relative, out List<ValidationHit>? hits))
         {
             foreach (ValidationHit hit in hits)
             {
@@ -174,7 +176,10 @@ public sealed class FtlFileCleaner
                     continue;
                 }
 
-                AddReason(reasonsByEntry, owner, new CleanReason(CleanCategories.Validation, hit.Code, hit.Message));
+                CleanCategories category = hit.Code == FtlDiagnosticCodes.ExternalOnlyEntry
+                    ? CleanCategories.Unmatched
+                    : CleanCategories.Validation;
+                AddReason(reasonsByEntry, owner, new CleanReason(category, hit.Code, hit.Message));
             }
         }
 
@@ -316,7 +321,11 @@ public sealed class FtlFileCleaner
     /// <summary>Помилки категорії Validation, згруповані за відносним шляхом файла перекладу.</summary>
     private sealed record ValidationHit(string EntryKey, int Line, string Code, string Message);
 
-    private static FtlDiagnostic? CollectValidationHits(string translationPath, string referencePath, Dictionary<string, List<ValidationHit>> hits)
+    private static FtlDiagnostic? CollectValidationHits(
+        string translationPath,
+        string referencePath,
+        Dictionary<string, List<ValidationHit>> hits,
+        bool includeUnmatched)
     {
         var scanner = new FtlScanner();
         FtlScanResult source = scanner.Scan(referencePath);
@@ -330,10 +339,28 @@ public sealed class FtlFileCleaner
 
         FtlScanResult translation = scanner.Scan(translationPath);
         var sourceByKey = source.Entries.ToDictionary(e => e.EntryKey, StringComparer.Ordinal);
+
+        void AddHit(FtlEntry entry, string code, string message)
+        {
+            if (!hits.TryGetValue(entry.RelativeFilePath, out List<ValidationHit>? list))
+            {
+                list = new List<ValidationHit>();
+                hits[entry.RelativeFilePath] = list;
+            }
+
+            list.Add(new ValidationHit(entry.EntryKey, entry.StartLine, code, message));
+        }
+
         foreach (FtlEntry entry in translation.Entries)
         {
             if (!sourceByKey.TryGetValue(entry.EntryKey, out FtlEntry? original))
             {
+                if (includeUnmatched)
+                {
+                    AddHit(entry, FtlDiagnosticCodes.ExternalOnlyEntry,
+                        $"Ключа '{entry.EntryKey}' немає в англійському оригіналі.");
+                }
+
                 continue;
             }
 
@@ -344,13 +371,7 @@ public sealed class FtlFileCleaner
                     continue;
                 }
 
-                if (!hits.TryGetValue(entry.RelativeFilePath, out List<ValidationHit>? list))
-                {
-                    list = new List<ValidationHit>();
-                    hits[entry.RelativeFilePath] = list;
-                }
-
-                list.Add(new ValidationHit(entry.EntryKey, entry.StartLine, diagnostic.Code, diagnostic.Message));
+                AddHit(entry, diagnostic.Code, diagnostic.Message);
             }
         }
 
@@ -409,9 +430,10 @@ public sealed class FtlFileCleaner
             throw new ArgumentException("Не вибрано жодної категорії очищення.", nameof(options));
         }
 
-        if (options.Categories.HasFlag(CleanCategories.Validation) && string.IsNullOrWhiteSpace(options.ReferencePath))
+        if ((options.Categories.HasFlag(CleanCategories.Validation) || options.Categories.HasFlag(CleanCategories.Unmatched))
+            && string.IsNullOrWhiteSpace(options.ReferencePath))
         {
-            throw new ArgumentException("Для категорії Validation потрібен ReferencePath (англійський оригінал).", nameof(options));
+            throw new ArgumentException("Для категорій Validation і Unmatched потрібен ReferencePath (англійський оригінал).", nameof(options));
         }
 
         if (options.OutputDirectory is not null && Directory.Exists(path))

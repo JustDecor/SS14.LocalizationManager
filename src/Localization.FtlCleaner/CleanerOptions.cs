@@ -28,8 +28,11 @@ public enum CleanCategories
     /// </summary>
     Validation = 4,
 
+    /// <summary>Ключі перекладу, яких немає в англійському оригіналі (VAL009). Потрібен <see cref="CleanerOptions.ReferencePath"/>.</summary>
+    Unmatched = 8,
+
     Default = Syntax | Duplicates,
-    All = Syntax | Duplicates | Validation,
+    All = Syntax | Duplicates | Validation | Unmatched,
 }
 
 public sealed record CleanerOptions

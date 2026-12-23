@@ -49,6 +49,8 @@ public static class Program
                 return PrototypeCommands.Run(parsed, output, error);
             case "db":
                 return DatabaseCommands.Run(parsed, output, error);
+            case "export":
+                return ExportCommand.Run(parsed, output, error);
             default:
                 error.WriteLine($"Невідома команда: {parsed.Command}");
                 PrintUsage(error);
@@ -64,11 +66,12 @@ public static class Program
         writer.WriteLine("  localization scan <шлях> [--format text|json] [--output <файл>] [--summary-only] [--only <шлях>] [--verbose]");
         writer.WriteLine("  localization inspect <шлях> --id <FluentId>");
         writer.WriteLine("  localization validate <переклад> --against <en-US> [--format text|json] [--output <файл>] [--verbose]");
-        writer.WriteLine("  localization clean <шлях> [--mode comment|remove] [--categories syntax,duplicates,validation|all] [--against <en-US>] [--apply] [--output-dir <каталог>] [--backup-dir <каталог>] [--no-backup] [--format text|json] [--output <файл>] [--verbose]");
+        writer.WriteLine("  localization clean <шлях> [--mode comment|remove] [--categories syntax,duplicates,validation,unmatched|all] [--quick] [--against <en-US>] [--apply] [--output-dir <каталог>] [--backup-dir <каталог>] [--no-backup] [--format text|json] [--output <файл>] [--verbose]");
         writer.WriteLine("  localization repos compare --config <repositories.json> [--workdir <каталог>] [--source <назва>]... [--format text|json] [--output <файл>] [--details]");
         writer.WriteLine("  localization repos import --config <repositories.json> [--connection <рядок>] [--workdir <каталог>] [--source <назва>]... [--migrate]");
         writer.WriteLine("  localization prototypes <каталог Prototypes> [--against <каталог локалі>] [--export <файл.ftl>] [--format text|json] [--output <файл>]");
         writer.WriteLine("  localization db <migrate|summary|queue|candidates> [--connection <рядок>] (див. docs/database.md)");
+        writer.WriteLine("  localization export <каталог> [--lang uk-UA] [--connection <рядок>]");
         writer.WriteLine();
         writer.WriteLine("Коди завершення: 0 успіх; 1 завершено з помилками; 2 помилка використання; 3 збій.");
     }

@@ -465,4 +465,48 @@ public sealed class CleanerTests
         Assert.Contains("a.ftl:", text);
         Assert.Contains("FTL001", text);
     }
+
+    // ---------- Зайві ключі (unmatched) ----------
+
+    [Fact]
+    public void Unmatched_removes_entries_missing_in_the_english_source()
+    {
+        using var dir = new TempDir();
+        (string uk, string en) = Locales(dir, "keep = Keep\n", "keep = Тримати\norphan = Зайвий\n");
+
+        CleanReport report = Clean(uk, new CleanerOptions
+        {
+            Mode = CleanMode.Remove,
+            Categories = CleanCategories.Unmatched,
+            ReferencePath = en,
+            Apply = true,
+            BackupDirectory = dir.Combine("backup"),
+        });
+
+        CleanBlock block = Assert.Single(report.Blocks);
+        Assert.Equal("orphan", block.EntryId);
+        Assert.Contains(block.Reasons, r => r.Code == FtlDiagnosticCodes.ExternalOnlyEntry && r.Category == CleanCategories.Unmatched);
+        string text = dir.Read("uk/a.ftl");
+        Assert.Contains("keep = Тримати", text);
+        Assert.DoesNotContain("orphan", text);
+    }
+
+    [Fact]
+    public void Unmatched_is_off_by_default_even_with_reference()
+    {
+        using var dir = new TempDir();
+        (string uk, string en) = Locales(dir, "keep = Keep\n", "keep = Тримати\norphan = Зайвий\n");
+
+        CleanReport report = Clean(uk, new CleanerOptions { Categories = CleanCategories.Validation, ReferencePath = en });
+
+        Assert.Equal(0, report.BlockCount);
+    }
+
+    [Fact]
+    public void Unmatched_without_reference_path_is_a_usage_error()
+    {
+        using var dir = new TempDir();
+        dir.Write("uk/a.ftl", Samples.Clean);
+        Assert.Throws<ArgumentException>(() => Clean(dir.Combine("uk"), new CleanerOptions { Categories = CleanCategories.Unmatched }));
+    }
 }

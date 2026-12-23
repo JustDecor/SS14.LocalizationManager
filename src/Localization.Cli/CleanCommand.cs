@@ -10,8 +10,8 @@ namespace Localization.Cli;
 internal static class CleanCommand
 {
     private const string Usage =
-        "Використання: localization clean <шлях> [--mode comment|remove] [--categories syntax,duplicates,validation|all] "
-        + "[--against <en-US>] [--apply] [--output-dir <каталог>] [--backup-dir <каталог>] [--no-backup] "
+        "Використання: localization clean <шлях> [--mode comment|remove] [--categories syntax,duplicates,validation,unmatched|all] "
+        + "[--quick] [--against <en-US>] [--apply] [--output-dir <каталог>] [--backup-dir <каталог>] [--no-backup] "
         + "[--format text|json] [--output <файл звіту>] [--verbose]";
 
     public static int Run(CommandLineArguments args, TextWriter output, TextWriter error)
@@ -29,7 +29,8 @@ internal static class CleanCommand
             return ReportFormatting.ExitUsage;
         }
 
-        string modeText = args.GetValue("--mode") ?? "comment";
+        bool quick = args.HasFlag("--quick");
+        string modeText = args.GetValue("--mode") ?? (quick ? "remove" : "comment");
         CleanMode mode;
         switch (modeText.ToLowerInvariant())
         {
@@ -49,8 +50,8 @@ internal static class CleanCommand
         CleanCategories categories;
         if (categoriesText is null)
         {
-            // Якщо вказано оригінал, але не категорії — вмикаємо й validation (інакше --against не мав би сенсу).
-            categories = against is null ? CleanCategories.Default : CleanCategories.All;
+            // --quick або вказаний оригінал вмикають усі категорії одразу.
+            categories = quick || against is not null ? CleanCategories.All : CleanCategories.Default;
         }
         else if (!TryParseCategories(categoriesText, out categories, out string? categoryError))
         {
@@ -58,15 +59,22 @@ internal static class CleanCommand
             return ReportFormatting.ExitUsage;
         }
 
-        if (categories.HasFlag(CleanCategories.Validation) && string.IsNullOrWhiteSpace(against))
+        bool needsReference = categories.HasFlag(CleanCategories.Validation) || categories.HasFlag(CleanCategories.Unmatched);
+        if (needsReference && string.IsNullOrWhiteSpace(against))
         {
-            error.WriteLine("Для категорії validation потрібен --against <шлях до en-US>.");
+            error.WriteLine("Для категорій validation і unmatched потрібен --against <шлях до en-US>.");
             return ReportFormatting.ExitUsage;
         }
 
-        if (against is not null && !categories.HasFlag(CleanCategories.Validation))
+        if (against is not null && !needsReference)
         {
-            error.WriteLine("--against має сенс лише разом із категорією validation (додайте її до --categories).");
+            error.WriteLine("--against має сенс лише разом із категоріями validation або unmatched (додайте їх до --categories).");
+            return ReportFormatting.ExitUsage;
+        }
+
+        if (quick && string.IsNullOrWhiteSpace(against))
+        {
+            error.WriteLine("Для --quick потрібен --against <шлях до en-US>.");
             return ReportFormatting.ExitUsage;
         }
 
@@ -161,11 +169,14 @@ internal static class CleanCommand
                 case "validation":
                     categories |= CleanCategories.Validation;
                     break;
+                case "unmatched":
+                    categories |= CleanCategories.Unmatched;
+                    break;
                 case "all":
                     categories |= CleanCategories.All;
                     break;
                 default:
-                    error = $"Невідома категорія '{part}'. Допустимо: syntax, duplicates, validation, all.";
+                    error = $"Невідома категорія '{part}'. Допустимо: syntax, duplicates, validation, unmatched, all.";
                     return false;
             }
         }
