@@ -76,6 +76,10 @@ public static class EntryInfoMapper
         ArgumentNullException.ThrowIfNull(tags);
         overlay ??= EntryOverlay.Empty;
 
+        HashSet<string>? rejected = overlay.RejectedCandidateIds is { Count: > 0 } ids
+            ? new HashSet<string>(ids, StringComparer.Ordinal)
+            : null;
+
         List<CandidateSnapshot> all = candidates.ToList();
         var mapped = new List<CandidateInfo>(all.Count);
         foreach (CandidateSnapshot c in all.Where(c => c.IsCurrent))
@@ -83,12 +87,13 @@ public static class EntryInfoMapper
             // Кандидат придатний, лише якщо пройшов перевірку і зіставлений з актуальним оригіналом.
             bool suitable = c.Quality == CandidateQuality.Usable
                 && string.Equals(c.SourceHashAtImport, sourceHash, StringComparison.Ordinal);
+            CandidateStatus status = rejected?.Contains(c.Id) == true ? CandidateStatus.Rejected : CandidateStatus.Active;
             mapped.Add(new CandidateInfo(
                 c.Id,
                 c.Text,
                 CandidateOrigin.Repository,
                 c.RepositoryName,
-                CandidateStatus.Active,
+                status,
                 suitable,
                 c.FirstSeenAt));
         }
@@ -110,15 +115,20 @@ public static class EntryInfoMapper
                 createdAt,
             }.Max();
 
+        string[] tagArray = tags.ToArray();
+        // Ручний тег ManualReview означає, що запис потрібно переглянути людині.
+        bool needsManualReview = overlay.NeedsManualReview
+            || tagArray.Contains(TranslationQueue.ManualReviewTag, StringComparer.Ordinal);
+
         return new EntryInfo(
             entryKey,
-            tags.ToArray(),
+            tagArray,
             sourceTextLength,
             approved,
             mapped,
             overlay.HasActiveVoting,
             overlay.SourceChangedNeedsReview,
-            overlay.NeedsManualReview,
+            needsManualReview,
             overlay.LastShownAt,
             stateChanged);
     }

@@ -5,8 +5,8 @@ namespace Localization.Database;
 
 /// <summary>
 /// Контекст бази даних.
-/// Голосування (Polls*) — журнал для відновлення бота після перезапуску. Рішення по записах, снапшоти прогресу,
-/// налаштування бота й аудит поки не реалізовані.
+/// Голосування (Polls*) — журнал для відновлення бота після перезапуску. Рішення по записах, пропозиції,
+/// снапшоти прогресу, час останнього показу, відхилення кандидатів, налаштування бота й аудит.
 /// Усі часові мітки зберігаються в UTC (Npgsql вимагає зсув 0 для timestamptz).
 /// </summary>
 public class LocalizationDbContext : DbContext
@@ -30,6 +30,10 @@ public class LocalizationDbContext : DbContext
     public DbSet<TranslationDecisionEntity> TranslationDecisions => Set<TranslationDecisionEntity>();
     public DbSet<ProgressSnapshotEntity> ProgressSnapshots => Set<ProgressSnapshotEntity>();
     public DbSet<TranslationProposalEntity> TranslationProposals => Set<TranslationProposalEntity>();
+    public DbSet<EntryShowEntity> EntryShows => Set<EntryShowEntity>();
+    public DbSet<CandidateRejectionEntity> CandidateRejections => Set<CandidateRejectionEntity>();
+    public DbSet<BotSettingEntity> BotSettings => Set<BotSettingEntity>();
+    public DbSet<AuditLogEntity> AuditLog => Set<AuditLogEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

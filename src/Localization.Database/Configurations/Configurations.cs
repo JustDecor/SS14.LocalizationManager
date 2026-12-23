@@ -200,6 +200,58 @@ internal sealed class ProgressSnapshotConfiguration : IEntityTypeConfiguration<P
     }
 }
 
+internal sealed class EntryShowConfiguration : IEntityTypeConfiguration<EntryShowEntity>
+{
+    public void Configure(EntityTypeBuilder<EntryShowEntity> b)
+    {
+        b.ToTable("EntryShows");
+        b.HasKey(x => x.EntryKey);
+        b.Property(x => x.EntryKey).HasMaxLength(512);
+        b.HasIndex(x => x.LastShownAt);
+    }
+}
+
+internal sealed class CandidateRejectionConfiguration : IEntityTypeConfiguration<CandidateRejectionEntity>
+{
+    public void Configure(EntityTypeBuilder<CandidateRejectionEntity> b)
+    {
+        b.ToTable("CandidateRejections");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.EntryKey).IsRequired().HasMaxLength(512);
+        b.Property(x => x.CandidateId).IsRequired().HasMaxLength(128);
+        b.Property(x => x.RejectedBy).IsRequired().HasMaxLength(64);
+        b.Property(x => x.Reason).HasMaxLength(1000);
+        b.HasIndex(x => new { x.EntryKey, x.CandidateId }).IsUnique();
+    }
+}
+
+internal sealed class BotSettingConfiguration : IEntityTypeConfiguration<BotSettingEntity>
+{
+    public void Configure(EntityTypeBuilder<BotSettingEntity> b)
+    {
+        b.ToTable("BotSettings");
+        b.HasKey(x => x.Key);
+        b.Property(x => x.Key).HasMaxLength(128);
+        b.Property(x => x.Value).IsRequired().HasMaxLength(4000);
+        b.Property(x => x.UpdatedBy).HasMaxLength(64);
+    }
+}
+
+internal sealed class AuditLogConfiguration : IEntityTypeConfiguration<AuditLogEntity>
+{
+    public void Configure(EntityTypeBuilder<AuditLogEntity> b)
+    {
+        b.ToTable("AuditLog");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.ActorId).IsRequired().HasMaxLength(64);
+        b.Property(x => x.Action).IsRequired().HasMaxLength(64);
+        b.Property(x => x.EntryKey).HasMaxLength(512);
+        b.Property(x => x.Details).HasMaxLength(2000);
+        b.HasIndex(x => x.OccurredAt);
+        b.HasIndex(x => x.EntryKey);
+    }
+}
+
 internal sealed class TranslationProposalConfiguration : IEntityTypeConfiguration<TranslationProposalEntity>
 {
     public void Configure(EntityTypeBuilder<TranslationProposalEntity> b)

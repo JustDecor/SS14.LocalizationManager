@@ -1,5 +1,6 @@
 using Localization.Database.Entities;
 using Localization.Manager.Reporting;
+using Microsoft.EntityFrameworkCore;
 
 namespace Localization.Database.Translation;
 
@@ -37,6 +38,7 @@ public sealed class EfSnapshotStore : ISnapshotStore
     {
         using LocalizationDbContext db = _contextFactory();
         return db.ProgressSnapshots
+            .AsNoTracking()
             .OrderBy(x => x.Id)
             .AsEnumerable()
             .Select(x => new StoredSnapshot(

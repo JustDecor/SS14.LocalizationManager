@@ -22,7 +22,7 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
 
     private const string LatestDecisionCte =
         "latest AS ("
-        + " SELECT DISTINCT ON (\"EntryKey\") \"EntryKey\", \"SourceHash\""
+        + " SELECT DISTINCT ON (\"EntryKey\") \"EntryKey\", \"SourceHash\", \"DecidedAt\""
         + " FROM \"TranslationDecisions\" ORDER BY \"EntryKey\", \"Id\" DESC)";
 
     private const string ActiveProposalsCte =
@@ -43,7 +43,7 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
     private const string QueueSql =
         "WITH " + LatestDecisionCte + ", "
         + ActiveProposalsCte + " "
-        + "SELECT s.\"EntryKey\", s.\"Priority\", s.\"ManualReview\", s.\"Proposed\", s.\"Suitable\", s.\"Variants\" FROM ("
+        + "SELECT s.\"EntryKey\", s.\"Priority\" FROM ("
         + " SELECT e.\"EntryKey\" AS \"EntryKey\","
         + " length(e.\"SourceText\") AS \"SourceTextLength\","
         + " CASE"
@@ -59,17 +59,27 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
         + " WHERE t.\"EntryId\" = e.\"Id\" AND g.\"Name\" = 'ManualReview') AS \"ManualReview\","
         + " (p.\"EntryKey\" IS NOT NULL) AS \"Proposed\","
         + SuitableExists + " AS \"Suitable\","
-        + SuitableCount + " AS \"Variants\""
+        + SuitableCount + " AS \"Variants\","
+        + " sh.\"LastShownAt\" AS \"LastShownAt\","
+        + " GREATEST("
+        + " COALESCE(d.\"DecidedAt\", '-infinity'::timestamptz),"
+        + " COALESCE((SELECT max(r.\"RecordedAt\") FROM \"EntrySourceRevisions\" r WHERE r.\"EntryId\" = e.\"Id\"), '-infinity'::timestamptz),"
+        + " COALESCE((SELECT max(c2.\"FirstSeenAt\") FROM \"ServerTranslationCandidates\" c2 WHERE c2.\"EntryId\" = e.\"Id\" AND c2.\"IsCurrent\"), '-infinity'::timestamptz),"
+        + " COALESCE((SELECT max(p2.\"CreatedAt\") FROM \"TranslationProposals\" p2 WHERE p2.\"EntryKey\" = e.\"EntryKey\" AND p2.\"Status\" <> 'Superseded'), '-infinity'::timestamptz),"
+        + " e.\"CreatedAt\") AS \"StateChangedAt\""
         + " FROM \"LocalizationEntries\" e"
         + " LEFT JOIN latest d ON d.\"EntryKey\" = e.\"EntryKey\""
         + " LEFT JOIN active_proposals p ON p.\"EntryKey\" = e.\"EntryKey\""
+        + " LEFT JOIN \"EntryShows\" sh ON sh.\"EntryKey\" = e.\"EntryKey\""
         + " WHERE e.\"IsCurrent\" AND NOT (e.\"EntryKey\" = ANY(@voting))"
         + ") s"
         + " WHERE (@minVariants = 0 OR s.\"Variants\" >= @minVariants)"
+        + " AND NOT (@useCooldown AND s.\"LastShownAt\" IS NOT NULL"
+        + " AND s.\"LastShownAt\" > @coolBefore AND s.\"StateChangedAt\" <= s.\"LastShownAt\")"
         + " ORDER BY CASE WHEN @prefer THEN s.\"Variants\" ELSE 0 END DESC,"
         + " s.\"Priority\","
         + " CASE WHEN @demote AND s.\"ManualReview\" THEN 1 ELSE 0 END,"
-        + " s.\"SourceTextLength\", s.\"EntryKey\""
+        + " s.\"SourceTextLength\", s.\"LastShownAt\" ASC NULLS FIRST, s.\"EntryKey\""
         + " LIMIT @limit";
 
     private const string StatusSql =
@@ -98,6 +108,8 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
     private readonly Func<LocalizationDbContext> _contextFactory;
     private readonly IProposalStore _proposals;
     private readonly PollRegistry? _polls;
+    private readonly IEntryShowStore? _shows;
+    private readonly ICandidateRejectionStore? _rejections;
     private readonly TimeProvider _time;
 
     private readonly object _tokenGate = new();
@@ -108,12 +120,16 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
         Func<LocalizationDbContext> contextFactory,
         IProposalStore proposals,
         PollRegistry? polls = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        IEntryShowStore? shows = null,
+        ICandidateRejectionStore? rejections = null)
     {
         _contextFactory = contextFactory ?? throw new ArgumentNullException(nameof(contextFactory));
         _proposals = proposals ?? throw new ArgumentNullException(nameof(proposals));
         _polls = polls;
         _time = time ?? TimeProvider.System;
+        _shows = shows;
+        _rejections = rejections;
     }
 
     public EntryDetails? Find(string entryKey)
@@ -137,7 +153,13 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
             .OrderByDescending(d => d.Id)
             .FirstOrDefault();
 
-        EntryOverlay overlay = EntryOverlayBuilder.Build(entry, decision, _proposals.GetForEntry(entryKey), OpenVotingKeys().Contains(entryKey));
+        EntryOverlay overlay = EntryOverlayBuilder.Build(
+            entry,
+            decision,
+            _proposals.GetForEntry(entryKey),
+            OpenVotingKeys().Contains(entryKey),
+            RejectedFor(entryKey),
+            _shows?.GetLastShown(entryKey));
         return ToDetails(entry, overlay);
     }
 
@@ -208,6 +230,11 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
             .ToDictionary(g => g.Key, g => g.Max(r => r.RecordedAt));
 
         HashSet<string> voting = OpenVotingKeys();
+        string[] allKeys = entries.Select(e => e.EntryKey).ToArray();
+        IReadOnlyDictionary<string, DateTimeOffset> shown = _shows?.GetLastShown(allKeys)
+            ?? new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        IReadOnlyDictionary<string, IReadOnlyCollection<string>> rejected = _rejections?.GetRejected(allKeys)
+            ?? new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.Ordinal);
 
         var result = new List<EntryInfo>(entries.Count);
         foreach (var e in entries)
@@ -217,7 +244,9 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
                 keyOnly,
                 decisions.GetValueOrDefault(e.EntryKey),
                 proposals.GetValueOrDefault(e.EntryKey) ?? new List<TranslationProposal>(),
-                voting.Contains(e.EntryKey));
+                voting.Contains(e.EntryKey),
+                rejected.GetValueOrDefault(e.EntryKey),
+                shown.TryGetValue(e.EntryKey, out DateTimeOffset lastShown) ? lastShown : null);
 
             result.Add(EntryInfoMapper.Map(
                 e.EntryKey,
@@ -240,7 +269,7 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
         options ??= new TranslationQueueOptions();
         int bounded = Math.Clamp(limit, 1, 25);
 
-        List<QueueRow>? rows = RunQueueQuery(bounded, options);
+        List<QueueRow>? rows = RunQueueQuery(bounded, options, now);
         if (rows is null)
         {
             return TranslationQueue.Build(All(), now, options, bounded);
@@ -257,19 +286,23 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
             .Where(e => e.IsCurrent && keys.Contains(e.EntryKey))
             .ToList();
 
+        // Фільтр по ключах робиться в SQL: повну таблицю рішень не завантажуємо.
         Dictionary<string, TranslationDecisionEntity> decisions = db.TranslationDecisions
             .AsNoTracking()
+            .Where(d => keys.Contains(d.EntryKey))
             .AsEnumerable()
-            .Where(d => keys.Contains(d.EntryKey, StringComparer.Ordinal))
             .GroupBy(d => d.EntryKey, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(d => d.Id).First(), StringComparer.Ordinal);
 
-        Dictionary<string, List<TranslationProposal>> proposals = _proposals.GetActive()
-            .Where(p => keys.Contains(p.EntryKey, StringComparer.Ordinal))
+        Dictionary<string, List<TranslationProposal>> proposals = _proposals.GetActiveForEntries(keys)
             .GroupBy(p => p.EntryKey, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
 
         HashSet<string> voting = OpenVotingKeys();
+        IReadOnlyDictionary<string, IReadOnlyCollection<string>> rejected = _rejections?.GetRejected(keys)
+            ?? new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.Ordinal);
+        IReadOnlyDictionary<string, DateTimeOffset> shown = _shows?.GetLastShown(keys)
+            ?? new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
         Dictionary<string, LocalizationEntry> byKey = entries.ToDictionary(e => e.EntryKey, StringComparer.Ordinal);
 
         var result = new List<QueueItem>(rows.Count);
@@ -284,7 +317,9 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
                 entry,
                 decisions.GetValueOrDefault(row.EntryKey),
                 proposals.GetValueOrDefault(row.EntryKey) ?? new List<TranslationProposal>(),
-                voting.Contains(row.EntryKey));
+                voting.Contains(row.EntryKey),
+                rejected.GetValueOrDefault(row.EntryKey),
+                shown.TryGetValue(row.EntryKey, out DateTimeOffset lastShown) ? lastShown : null);
 
             EntryInfo info = EntryInfoMapper.Map(entry, overlay);
             result.Add(new QueueItem(info, EntryStateResolver.Resolve(info), (QueuePriority)row.Priority));
@@ -365,7 +400,7 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
             ? new HashSet<string>(StringComparer.Ordinal)
             : _polls.OpenPolls().Where(p => p.SubjectKey is not null).Select(p => p.SubjectKey!).ToHashSet(StringComparer.Ordinal);
 
-    private List<QueueRow>? RunQueueQuery(int limit, TranslationQueueOptions options)
+    private List<QueueRow>? RunQueueQuery(int limit, TranslationQueueOptions options, DateTimeOffset now)
     {
         using LocalizationDbContext db = _contextFactory();
         if (!db.Database.IsNpgsql())
@@ -374,10 +409,16 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
         }
 
         using DbCommand command = CreateCommand(db, QueueSql);
+        TimeSpan repeat = options.RepeatShowInterval;
         command.Parameters.Add(new NpgsqlParameter("demote", NpgsqlDbType.Boolean) { Value = options.DemoteManualReview });
         command.Parameters.Add(new NpgsqlParameter("prefer", NpgsqlDbType.Boolean) { Value = options.PreferVariants });
         command.Parameters.Add(new NpgsqlParameter("minVariants", NpgsqlDbType.Integer) { Value = Math.Max(0, options.MinVariants) });
         command.Parameters.Add(new NpgsqlParameter("limit", NpgsqlDbType.Integer) { Value = limit });
+        command.Parameters.Add(new NpgsqlParameter("useCooldown", NpgsqlDbType.Boolean) { Value = repeat > TimeSpan.Zero });
+        command.Parameters.Add(new NpgsqlParameter("coolBefore", NpgsqlDbType.TimestampTz)
+        {
+            Value = (repeat > TimeSpan.Zero ? now - repeat : now).ToUniversalTime(),
+        });
 
         var rows = new List<QueueRow>();
         using DbDataReader reader = command.ExecuteReader();
@@ -387,10 +428,6 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
             {
                 EntryKey = reader.GetString(0),
                 Priority = reader.GetInt32(1),
-                ManualReview = reader.GetBoolean(2),
-                Proposed = reader.GetBoolean(3),
-                Suitable = reader.GetBoolean(4),
-                Variants = reader.GetInt32(5),
             });
         }
 
@@ -451,14 +488,22 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
         entry.StartLine > 0 ? entry.StartLine : null,
         entry.EntryRawSource);
 
+    private IReadOnlyCollection<string>? RejectedFor(string entryKey)
+    {
+        if (_rejections is null)
+        {
+            return null;
+        }
+
+        return _rejections.GetRejected(new[] { entryKey }).TryGetValue(entryKey, out IReadOnlyCollection<string>? ids)
+            ? ids
+            : null;
+    }
+
     private sealed class QueueRow
     {
         public string EntryKey { get; set; } = string.Empty;
         public int Priority { get; set; }
-        public bool ManualReview { get; set; }
-        public bool Proposed { get; set; }
-        public bool Suitable { get; set; }
-        public int Variants { get; set; }
     }
 
     private sealed class StatusRow

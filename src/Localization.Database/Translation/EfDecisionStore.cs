@@ -1,5 +1,6 @@
 using Localization.Database.Entities;
 using Localization.Manager.Translation;
+using Microsoft.EntityFrameworkCore;
 
 namespace Localization.Database.Translation;
 
@@ -20,6 +21,7 @@ public sealed class EfDecisionStore : IDecisionStore
     {
         using LocalizationDbContext db = _contextFactory();
         TranslationDecisionEntity? row = db.TranslationDecisions
+            .AsNoTracking()
             .Where(d => d.EntryKey == entryKey)
             .OrderByDescending(d => d.Id)
             .FirstOrDefault();
@@ -30,6 +32,7 @@ public sealed class EfDecisionStore : IDecisionStore
     {
         using LocalizationDbContext db = _contextFactory();
         return db.TranslationDecisions
+            .AsNoTracking()
             .Where(d => d.EntryKey == entryKey)
             .OrderBy(d => d.Id)
             .AsEnumerable()

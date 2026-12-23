@@ -106,6 +106,15 @@ public sealed class EfPollStore : IPollStore
         db.SaveChanges();
     }
 
+    public void OptionsUpdated(Guid pollId, IReadOnlyList<PollOption> options)
+    {
+        using var db = _contextFactory();
+        var poll = db.Polls.SingleOrDefault(p => p.Id == pollId)
+            ?? throw new InvalidOperationException($"Голосування {pollId} не збережено.");
+        poll.OptionsJson = JsonSerializer.Serialize(options, Json);
+        db.SaveChanges();
+    }
+
     public IReadOnlyList<PollSnapshot> LoadAll()
     {
         using var db = _contextFactory();

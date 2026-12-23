@@ -16,9 +16,9 @@ public sealed class SchemaTests
         Assert.Equal(
             new[]
             {
-                "EntrySourceRevisions", "LocalizationEntries", "LocalizationEntryTags", "PollBallots", "PollMetadata",
-                "PollResults", "Polls", "ProgressSnapshots", "Repositories", "RepositoryScans", "ServerTranslationCandidates",
-                "TranslationDecisions", "TranslationProposals", "TranslationTags",
+                "AuditLog", "BotSettings", "CandidateRejections", "EntryShows", "EntrySourceRevisions", "LocalizationEntries",
+                "LocalizationEntryTags", "PollBallots", "PollMetadata", "PollResults", "Polls", "ProgressSnapshots", "Repositories",
+                "RepositoryScans", "ServerTranslationCandidates", "TranslationDecisions", "TranslationProposals", "TranslationTags",
             },
             tables);
 

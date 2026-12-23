@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Localization.Database.Entities;
 using Localization.Manager.Translation;
+using Microsoft.EntityFrameworkCore;
 
 namespace Localization.Database.Translation;
 
@@ -24,6 +25,7 @@ public sealed class EfProposalStore : IProposalStore
     {
         using LocalizationDbContext db = _contextFactory();
         return db.TranslationProposals
+            .AsNoTracking()
             .Where(p => p.EntryKey == entryKey)
             .OrderBy(p => p.Id)
             .AsEnumerable()
@@ -35,11 +37,49 @@ public sealed class EfProposalStore : IProposalStore
     {
         using LocalizationDbContext db = _contextFactory();
         return db.TranslationProposals
+            .AsNoTracking()
             .Where(p => p.Status == Active)
             .OrderBy(p => p.Id)
             .AsEnumerable()
             .Select(ToModel)
             .ToList();
+    }
+
+    public IReadOnlyList<TranslationProposal> GetActiveForEntries(IReadOnlyCollection<string> entryKeys)
+    {
+        if (entryKeys.Count == 0)
+        {
+            return Array.Empty<TranslationProposal>();
+        }
+
+        using LocalizationDbContext db = _contextFactory();
+        return db.TranslationProposals
+            .AsNoTracking()
+            .Where(p => p.Status == Active && entryKeys.Contains(p.EntryKey))
+            .OrderBy(p => p.Id)
+            .AsEnumerable()
+            .Select(ToModel)
+            .ToList();
+    }
+
+    public int CountCreatedSince(DateTimeOffset since)
+    {
+        using LocalizationDbContext db = _contextFactory();
+        return db.TranslationProposals.AsNoTracking().Count(p => p.CreatedAt >= since);
+    }
+
+    public bool SetStatus(string proposalId, ProposalStatus status)
+    {
+        using LocalizationDbContext db = _contextFactory();
+        TranslationProposalEntity? row = db.TranslationProposals.SingleOrDefault(p => p.ProposalId == proposalId);
+        if (row is null)
+        {
+            return false;
+        }
+
+        row.Status = status.ToString();
+        db.SaveChanges();
+        return true;
     }
 
     public void Add(TranslationProposal proposal)

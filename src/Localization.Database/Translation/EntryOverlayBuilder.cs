@@ -13,13 +13,21 @@ public static class EntryOverlayBuilder
         LocalizationEntry entry,
         TranslationDecisionEntity? decision,
         IEnumerable<TranslationProposal> proposals,
-        bool hasActiveVoting)
+        bool hasActiveVoting,
+        IReadOnlyCollection<string>? rejectedCandidateIds = null,
+        DateTimeOffset? lastShownAt = null)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(proposals);
 
-        List<TranslationProposal> own = proposals.Where(p => p.Status == ProposalStatus.Active).ToList();
+        List<TranslationProposal> own = proposals.Where(p => p.Status != ProposalStatus.Superseded).ToList();
         IReadOnlyList<CandidateInfo> userCandidates = ProposalMapper.ToCandidates(own, entry.SourceHash);
+
+        // Скасоване рішення (Revoke) не є чинним затвердженням.
+        TranslationDecisionEntity? effective = decision is not null
+            && !string.Equals(decision.Kind, DecisionKind.Revoke.ToString(), StringComparison.Ordinal)
+            ? decision
+            : null;
 
         // Зміна стану — найпізніша з: рішення, нова пропозиція (мінімум MinValue = «не відомо»).
         DateTimeOffset changed = new[]
@@ -29,9 +37,13 @@ public static class EntryOverlayBuilder
         }.Max();
 
         return new EntryOverlay(
-            Approval: decision is null ? null : new ApprovalInfo(decision.CandidateId, decision.Text, decision.SourceHash),
+            Approval: effective is null ? null : new ApprovalInfo(effective.CandidateId, effective.Text, effective.SourceHash),
             ExtraCandidates: userCandidates,
             HasActiveVoting: hasActiveVoting,
-            StateChangedAt: changed == DateTimeOffset.MinValue ? null : changed);
+            SourceChangedNeedsReview: effective is not null
+                && !string.Equals(effective.SourceHash, entry.SourceHash, StringComparison.Ordinal),
+            LastShownAt: lastShownAt,
+            StateChangedAt: changed == DateTimeOffset.MinValue ? null : changed,
+            RejectedCandidateIds: rejectedCandidateIds);
     }
 }
