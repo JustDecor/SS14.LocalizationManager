@@ -4,6 +4,9 @@ public enum DecisionKind
 {
     Vote,
     Admin,
+
+    /// <summary>Затвердження скасовано адміністратором: запис знову відкритий для пропозицій і голосування.</summary>
+    Revoke,
 }
 
 /// <summary>

@@ -15,7 +15,8 @@ public sealed record EntryOverlay(
     bool NeedsManualReview = false,
     bool SourceChangedNeedsReview = false,
     DateTimeOffset? LastShownAt = null,
-    DateTimeOffset? StateChangedAt = null)
+    DateTimeOffset? StateChangedAt = null,
+    IReadOnlyCollection<string>? RejectedCandidateIds = null)
 {
     public static EntryOverlay Empty { get; } = new();
 }

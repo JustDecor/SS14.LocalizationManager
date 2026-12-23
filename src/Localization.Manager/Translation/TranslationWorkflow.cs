@@ -18,6 +18,16 @@ public sealed record DecisionOutcome(DecisionReason Reason, TranslationDecision?
     public bool Success => Reason is DecisionReason.Applied or DecisionReason.AlreadyApplied;
 }
 
+public enum PollOptionAddResult
+{
+    Added,
+    NoOpenPoll,
+    PollClosed,
+    AlreadyAdded,
+    VotingFull,
+    InvalidText,
+}
+
 /// <summary>
 /// З'єднує правила запису з голосуваннями: створює голосування для запису
 /// і переносить його результат або адмінрішення в <see cref="IDecisionStore"/>. Не знає про Discord і БД.
@@ -146,6 +156,61 @@ public sealed class TranslationWorkflow
         return new DecisionOutcome(DecisionReason.Applied, decision);
     }
 
+    /// <summary>
+    /// Скасовує чинне затвердження: запис знову відкритий для пропозицій і голосування. Історія рішень лишається.
+    /// </summary>
+    public DecisionOutcome RevokeByAdmin(EntryInfo entry, string currentSourceHash, string adminId, string? comment)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (string.IsNullOrWhiteSpace(adminId))
+        {
+            throw new ArgumentException("adminId обов'язковий.", nameof(adminId));
+        }
+
+        if (entry.Approved is not { } approved)
+        {
+            return new DecisionOutcome(DecisionReason.UnknownCandidate, null);
+        }
+
+        TranslationDecision decision = new(
+            Guid.NewGuid().ToString("N"), entry.EntryKey, approved.CandidateId, approved.Text, currentSourceHash,
+            DecisionKind.Revoke, _engine.Now, adminId, comment, null);
+        _decisions.Add(decision);
+        return new DecisionOutcome(DecisionReason.Applied, decision);
+    }
+
+    /// <summary>
+    /// Додає нову пропозицію як варіант до вже відкритого голосування за записом.
+    /// Варіант отримує той самий ідентифікатор, що й кандидат (<c>user:…</c>), тому підсумок голосування знайде його.
+    /// </summary>
+    public PollOptionAddResult AddProposalToOpenVoting(string entryKey, string proposalId, string text)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(entryKey);
+        ArgumentException.ThrowIfNullOrEmpty(proposalId);
+
+        Poll? poll = _registry.OpenPolls()
+            .FirstOrDefault(p => string.Equals(p.SubjectKey, entryKey, StringComparison.Ordinal));
+        if (poll is null)
+        {
+            return PollOptionAddResult.NoOpenPoll;
+        }
+
+        string label = Truncate(text);
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            return PollOptionAddResult.InvalidText;
+        }
+
+        return _engine.AddOption(poll, new PollOption(ProposalMapper.IdPrefix + proposalId, label)) switch
+        {
+            AddOptionStatus.Added => PollOptionAddResult.Added,
+            AddOptionStatus.DuplicateOption => PollOptionAddResult.AlreadyAdded,
+            AddOptionStatus.TooManyOptions => PollOptionAddResult.VotingFull,
+            AddOptionStatus.PollClosed => PollOptionAddResult.PollClosed,
+            _ => PollOptionAddResult.InvalidText,
+        };
+    }
+
     /// <summary>Overlay для <c>EntryInfoMapper</c>: чинне затвердження та наявність відкритого голосування.</summary>
     public EntryOverlay BuildOverlay(
         string entryKey,
@@ -155,8 +220,11 @@ public sealed class TranslationWorkflow
     {
         TranslationDecision? current = _decisions.GetCurrent(entryKey);
         bool voting = _registry.OpenPolls().Any(p => string.Equals(p.SubjectKey, entryKey, StringComparison.Ordinal));
+        ApprovalInfo? approval = current is null || current.Kind == DecisionKind.Revoke
+            ? null
+            : new ApprovalInfo(current.CandidateId, current.Text, current.SourceHash);
         return new EntryOverlay(
-            Approval: current is null ? null : new ApprovalInfo(current.CandidateId, current.Text, current.SourceHash),
+            Approval: approval,
             ExtraCandidates: userCandidates,
             HasActiveVoting: voting,
             NeedsManualReview: needsManualReview,
