@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Localization.Manager.Points;
 
 namespace Localization.Manager.Reporting;
 
@@ -10,13 +11,20 @@ public enum ScanOutcome
     Failed,
 }
 
+/// <summary>Джерело підсумку останнього сканування для звіту (реалізація над БД — <c>EfScanStatusStore</c>).</summary>
+public interface IScanStatusStore
+{
+    ScanOutcome LastScan();
+}
+
 /// <param name="Previous">Знімок тижневої давнини; null — порівняти нема з чим.</param>
 public sealed record WeeklyReportData(
     ProgressSnapshot Current,
     ProgressSnapshot? Previous,
     int NewApprovals,
     int NewProposals,
-    ScanOutcome LastScan);
+    ScanOutcome LastScan,
+    IReadOnlyList<PointsEntry>? TopContributors = null);
 
 /// <summary>Текст щотижневого звіту. Не знає про Discord.</summary>
 public static class WeeklyReportFormatter
@@ -52,6 +60,17 @@ public static class WeeklyReportFormatter
         sb.Append("На перевірці: ").Append(Group(cur.NeedsReview)).Append("\n\n");
         sb.Append("Останнє сканування: ").Append(scan).Append('\n');
         sb.Append("Джерельний commit: ").Append(commit);
+        if (data.TopContributors is { Count: > 0 } top)
+        {
+            sb.Append("\n\nТоп активних:\n");
+            for (int i = 0; i < top.Count; i++)
+            {
+                PointsEntry e = top[i];
+                string user = ulong.TryParse(e.UserId, out ulong id) ? $"<@{id}>" : e.UserId;
+                sb.Append(inv, $"{i + 1}. {user} — {e.Points} балів").Append('\n');
+            }
+        }
+
         return sb.ToString();
     }
 
