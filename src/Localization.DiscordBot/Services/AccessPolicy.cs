@@ -31,4 +31,18 @@ public sealed class AccessPolicy
     /// <summary>Дивитись результати, які ще приховані, можуть адмін і автор.</summary>
     public bool CanSeeHiddenResults(ulong userId, IEnumerable<ulong> roleIds, Poll poll) =>
         CanClose(userId, roleIds, poll);
+
+    /// <summary>Роль перекладача є опційною фічею: обмеження працює лише коли задано TRANSLATOR_ROLE_IDS.</summary>
+    public bool TranslatorRoleEnabled => _options.TranslatorRoleIds.Count > 0;
+
+    /// <summary>Роль, яку видають після міні-тесту (перша з TRANSLATOR_ROLE_IDS).</summary>
+    public ulong? TranslatorRoleToGrant => _options.TranslatorRoleIds.OrderBy(id => id).Cast<ulong?>().FirstOrDefault();
+
+    /// <summary>Перекладач — адмін або володар ролі перекладача.</summary>
+    public bool IsTranslator(ulong userId, IEnumerable<ulong> roleIds) =>
+        !TranslatorRoleEnabled || IsAdmin(userId, roleIds) || roleIds.Any(_options.TranslatorRoleIds.Contains);
+
+    /// <summary>Створювати нові варіанти перекладу можуть лише перекладачі (коли фіча увімкнена).</summary>
+    public bool CanProposeTranslations(ulong userId, IEnumerable<ulong> roleIds) =>
+        !TranslatorRoleEnabled || IsTranslator(userId, roleIds);
 }
