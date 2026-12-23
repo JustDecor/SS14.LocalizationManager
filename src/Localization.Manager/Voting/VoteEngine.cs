@@ -25,6 +25,16 @@ public sealed class PollValidationException : Exception
     }
 }
 
+/// <summary>Результат додавання варіанта до відкритого голосування.</summary>
+public enum AddOptionStatus
+{
+    Added,
+    PollClosed,
+    DuplicateOption,
+    TooManyOptions,
+    InvalidOption,
+}
+
 /// <summary>
 /// Доменний рушій голосувань. Нічого не знає про Discord. Час береться з <see cref="TimeProvider"/>,
 /// тому поведінку можна детерміновано тестувати. Усі операції над одним <see cref="Poll"/>
@@ -85,6 +95,33 @@ public sealed class VoteEngine
         }
     }
 
+    /// <summary>
+    /// Додає варіант до відкритого голосування (напр. нову пропозицію під час голосування).
+    /// Журнал оновлюється до зміни стану в пам'яті: якщо збереження не вдалося, варіанта немає.
+    /// </summary>
+    public AddOptionStatus AddOption(Poll poll, PollOption option)
+    {
+        ArgumentNullException.ThrowIfNull(poll);
+        ArgumentNullException.ThrowIfNull(option);
+
+        lock (poll.SyncRoot)
+        {
+            if (poll.Status != PollStatus.Open || _time.GetUtcNow() >= poll.ClosesAt)
+                return AddOptionStatus.PollClosed;
+            if (string.IsNullOrWhiteSpace(option.Id) || string.IsNullOrWhiteSpace(option.Label))
+                return AddOptionStatus.InvalidOption;
+            if (poll.Options.Any(o => string.Equals(o.Id, option.Id, StringComparison.Ordinal)))
+                return AddOptionStatus.DuplicateOption;
+            if (poll.Options.Count >= MaxOptions)
+                return AddOptionStatus.TooManyOptions;
+
+            PollOption[] updated = poll.Options.Append(option).ToArray();
+            _store?.OptionsUpdated(poll.Id, updated);
+            poll.SetOptions(updated);
+            return AddOptionStatus.Added;
+        }
+    }
+
     public DateTimeOffset Now => _time.GetUtcNow();
 
     public Poll CreatePoll(CreatePollRequest request)
@@ -127,7 +164,11 @@ public sealed class VoteEngine
             CreatedBy = request.CreatedBy,
             Options = options.ToArray(),
             // Копія політики фіксується в голосуванні.
-            Policy = request.Policy with { EligibleGroups = request.Policy.EligibleGroups.ToArray() },
+            Policy = request.Policy with
+            {
+                EligibleGroups = request.Policy.EligibleGroups.ToArray(),
+                FullWeightRoleIds = request.Policy.FullWeightRoleIds.ToArray(),
+            },
             OpensAt = opensAt,
             ClosesAt = opensAt + request.Policy.Duration,
         };
@@ -178,7 +219,9 @@ public sealed class VoteEngine
             }
 
             // Append-only: попередні записи не видаляються, актуальний — останній.
-            var ballot = new BallotRecord(poll.Ballots.Count + 1, voter.Id, selected, now);
+            // Вага фіксується в бюлетені за формулою політики на момент голосування.
+            decimal weight = policy.WeightFor(voter.Groups);
+            var ballot = new BallotRecord(poll.Ballots.Count + 1, voter.Id, selected, now, weight);
             _store?.BallotCast(poll.Id, ballot);
             poll.Ballots.Add(ballot);
 
@@ -254,7 +297,8 @@ public sealed class VoteEngine
                 tally.WinnerPercent,
                 IsAdminOverride: true,
                 OverrideBy: adminId,
-                OverrideComment: comment);
+                OverrideComment: comment,
+                TotalWeight: tally.TotalWeight);
 
             DateTimeOffset? closedAt = poll.Status == PollStatus.Open ? _time.GetUtcNow() : null;
             _store?.ResultAdded(poll.Id, result, closedAt);
@@ -289,48 +333,58 @@ public sealed class VoteEngine
         var voterCount = latest.Count;
 
         var counts = poll.Options.ToDictionary(o => o.Id, _ => 0, StringComparer.Ordinal);
+        var weights = poll.Options.ToDictionary(o => o.Id, _ => 0m, StringComparer.Ordinal);
+        decimal totalWeight = 0m;
         foreach (var ballot in latest.Values)
+        {
+            decimal weight = ballot.Weight > 0m ? ballot.Weight : 1m;
+            totalWeight += weight;
             foreach (var id in ballot.OptionIds)
+            {
                 counts[id]++;
+                weights[id] += weight;
+            }
+        }
 
         // OrderByDescending стабільний: при рівності зберігається порядок варіантів.
         var tallies = poll.Options
-            .Select(o => new OptionTally(o.Id, counts[o.Id]))
-            .OrderByDescending(t => t.Votes)
+            .Select(o => new OptionTally(o.Id, counts[o.Id], weights[o.Id]))
+            .OrderByDescending(t => t.Weight)
+            .ThenByDescending(t => t.Votes)
             .ToList();
 
-        decimal? topPercent = voterCount == 0 ? null : Math.Round(tallies[0].Votes * 100m / voterCount, 1);
+        decimal? topPercent = totalWeight == 0m ? null : Math.Round(tallies[0].Weight * 100m / totalWeight, 1);
 
         VoteResult Review(ReviewReason reason) =>
-            new(VoteOutcome.NeedsReview, reason, Array.Empty<string>(), tallies, voterCount, topPercent);
+            new(VoteOutcome.NeedsReview, reason, Array.Empty<string>(), tallies, voterCount, topPercent, TotalWeight: totalWeight);
 
         if (voterCount == 0)
             return Review(ReviewReason.NoVotes);
         if (voterCount < policy.MinVoters)
             return Review(ReviewReason.QuorumNotMet);
 
-        // Точне порівняння без округлення: votes / voters * 100 >= ApprovalPercent.
-        bool MeetsThreshold(int votes) => votes * 100m >= policy.ApprovalPercent * voterCount;
+        // Точне порівняння без округлення: зважені голоси / сумарна вага * 100 >= ApprovalPercent.
+        bool MeetsThreshold(decimal votes) => votes * 100m >= policy.ApprovalPercent * totalWeight;
 
         if (policy.Resolution == ResolutionMode.SingleWinner)
         {
             var top = tallies[0];
-            if (tallies.Count(t => t.Votes == top.Votes) > 1)
+            if (tallies.Count(t => t.Weight == top.Weight) > 1)
                 return Review(ReviewReason.Tie);
-            if (!MeetsThreshold(top.Votes))
+            if (!MeetsThreshold(top.Weight))
                 return Review(ReviewReason.ThresholdNotMet);
 
             return new VoteResult(VoteOutcome.Approved, ReviewReason.None,
-                new[] { top.OptionId }, tallies, voterCount, topPercent);
+                new[] { top.OptionId }, tallies, voterCount, topPercent, TotalWeight: totalWeight);
         }
 
         var winners = tallies
-            .Where(t => t.Votes > 0 && MeetsThreshold(t.Votes))
+            .Where(t => t.Weight > 0m && MeetsThreshold(t.Weight))
             .Select(t => t.OptionId)
             .ToArray();
 
         return winners.Length == 0
             ? Review(ReviewReason.ThresholdNotMet)
-            : new VoteResult(VoteOutcome.Approved, ReviewReason.None, winners, tallies, voterCount, topPercent);
+            : new VoteResult(VoteOutcome.Approved, ReviewReason.None, winners, tallies, voterCount, topPercent, TotalWeight: totalWeight);
     }
 }

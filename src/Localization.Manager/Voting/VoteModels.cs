@@ -25,9 +25,14 @@ public enum ReviewReason
 public sealed record PollOption(string Id, string Label);
 
 /// <summary>Один запис у append-only історії голосів. Актуальним є останній запис користувача.</summary>
-public sealed record BallotRecord(long Sequence, string VoterId, IReadOnlyList<string> OptionIds, DateTimeOffset CastAt);
+public sealed record BallotRecord(
+    long Sequence,
+    string VoterId,
+    IReadOnlyList<string> OptionIds,
+    DateTimeOffset CastAt,
+    decimal Weight = 1m);
 
-public sealed record OptionTally(string OptionId, int Votes);
+public sealed record OptionTally(string OptionId, int Votes, decimal Weight = 0m);
 
 public sealed record VoteResult(
     VoteOutcome Outcome,
@@ -38,7 +43,8 @@ public sealed record VoteResult(
     decimal? WinnerPercent,
     bool IsAdminOverride = false,
     string? OverrideBy = null,
-    string? OverrideComment = null);
+    string? OverrideComment = null,
+    decimal? TotalWeight = null);
 
 /// <summary>Користувач, що голосує. <see cref="Groups"/> — наприклад, ID ролей Discord.</summary>
 public sealed record Voter(string Id, IReadOnlyCollection<string>? Groups = null);
@@ -82,7 +88,7 @@ public sealed class Poll
 
     public string? TemplateName { get; init; }
     public required string CreatedBy { get; init; }
-    public required IReadOnlyList<PollOption> Options { get; init; }
+    public IReadOnlyList<PollOption> Options { get; internal set; } = Array.Empty<PollOption>();
 
     /// <summary>Правила, зафіксовані на момент створення.</summary>
     public required VotePolicy Policy { get; init; }
@@ -150,4 +156,6 @@ public sealed class Poll
         Status = PollStatus.Closed;
         ClosedAt = at;
     }
+
+    internal void SetOptions(IReadOnlyList<PollOption> options) => Options = options;
 }

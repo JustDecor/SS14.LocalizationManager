@@ -62,6 +62,15 @@ public sealed record VotePolicy
     /// </summary>
     public IReadOnlyList<string> EligibleGroups { get; init; } = Array.Empty<string>();
 
+    /// <summary>
+    /// Групи (ID ролей або користувачів), чий голос має повну вагу 1.0. Порожньо = вага всіх голосів 1.0.
+    /// Фіксується в політиці під час створення голосування.
+    /// </summary>
+    public IReadOnlyList<string> FullWeightRoleIds { get; init; } = Array.Empty<string>();
+
+    /// <summary>Вага голосу того, хто не входить до <see cref="FullWeightRoleIds"/> (0.5 = половина).</summary>
+    public decimal DefaultVoterWeight { get; init; } = 0.5m;
+
     [JsonIgnore]
     public TimeSpan Duration => TimeSpan.FromHours(DurationHours);
 
@@ -88,7 +97,23 @@ public sealed record VotePolicy
         if (EligibleGroups is null)
             errors.Add("EligibleGroups не може бути null.");
 
+        if (FullWeightRoleIds is null)
+            errors.Add("FullWeightRoleIds не може бути null.");
+
+        if (DefaultVoterWeight <= 0m || DefaultVoterWeight > 1m)
+            errors.Add("DefaultVoterWeight має бути в межах (0; 1].");
+
         return errors;
+    }
+
+    /// <summary>Вага голосу зафіксованою формулою політики. Без налаштованих ролей — завжди 1.0.</summary>
+    public decimal WeightFor(IReadOnlyCollection<string>? groups)
+    {
+        if (FullWeightRoleIds is null || FullWeightRoleIds.Count == 0)
+            return 1m;
+        if (groups is not null && groups.Any(g => FullWeightRoleIds.Contains(g, StringComparer.Ordinal)))
+            return 1m;
+        return DefaultVoterWeight;
     }
 }
 
