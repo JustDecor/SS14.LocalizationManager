@@ -1,3 +1,4 @@
+using System.Net;
 using System.Runtime.InteropServices;
 using Discord;
 using Discord.Interactions;
@@ -21,6 +22,23 @@ public static class Program
 {
     public static async Task<int> Main()
     {
+        // Міні-HTTP-сервер для платформ, що вимагають відкритий порт (наприклад Render).
+        var port = Environment.GetEnvironmentVariable("PORT") ?? "10000";
+        _ = Task.Run(async () =>
+        {
+            using var listener = new HttpListener();
+            listener.Prefixes.Add($"http://+:{port}/");
+            listener.Start();
+            while (true)
+            {
+                var context = await listener.GetContextAsync();
+                var buffer = System.Text.Encoding.UTF8.GetBytes("OK");
+                context.Response.ContentLength64 = buffer.Length;
+                await context.Response.OutputStream.WriteAsync(buffer);
+                context.Response.Close();
+            }
+        });
+
         // Налаштування з файлу .env (він у .gitignore). Уже задані змінні середовища мають приоритет.
         DotEnvResult env = DotEnv.Load();
         if (env.Path is not null)
