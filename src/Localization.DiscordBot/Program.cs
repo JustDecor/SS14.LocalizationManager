@@ -26,16 +26,23 @@ public static class Program
         var port = Environment.GetEnvironmentVariable("PORT") ?? "10000";
         _ = Task.Run(async () =>
         {
-            using var listener = new HttpListener();
-            listener.Prefixes.Add($"http://+:{port}/");
-            listener.Start();
-            while (true)
+            try
             {
-                var context = await listener.GetContextAsync();
-                var buffer = System.Text.Encoding.UTF8.GetBytes("OK");
-                context.Response.ContentLength64 = buffer.Length;
-                await context.Response.OutputStream.WriteAsync(buffer);
-                context.Response.Close();
+                using var listener = new HttpListener();
+                listener.Prefixes.Add($"http://+:{port}/");
+                listener.Start();
+                while (true)
+                {
+                    var context = await listener.GetContextAsync();
+                    var buffer = System.Text.Encoding.UTF8.GetBytes("OK");
+                    context.Response.ContentLength64 = buffer.Length;
+                    await context.Response.OutputStream.WriteAsync(buffer);
+                    context.Response.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[render] HTTP listener failed: {ex.Message}");
             }
         });
 
