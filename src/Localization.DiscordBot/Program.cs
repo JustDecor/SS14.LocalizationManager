@@ -9,10 +9,10 @@ using Localization.Database;
 using Localization.Database.Polls;
 using Localization.Database.Translation;
 using Localization.Manager.Points;
-using Localization.Manager.Reporting;
 using Localization.Manager.Translation;
 using Localization.DiscordBot.Services;
 using Localization.Manager.Voting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Localization.DiscordBot;
@@ -67,13 +67,25 @@ public static class Program
         {
             try
             {
+                // Під час розгортання (контейнер, нова VM) схема створюється сама.
+                // Вимкнути можна через LOCALIZATION_DB_AUTO_MIGRATE=false.
+                if (options.DatabaseAutoMigrate)
+                {
+                    var dbOptions = new DbContextOptionsBuilder<LocalizationDbContext>()
+                        .UseNpgsql(options.DatabaseConnection)
+                        .Options;
+                    using var db = new LocalizationDbContext(dbOptions);
+                    db.Database.Migrate();
+                    Console.WriteLine("[bot] Міграції бази даних застосовано.");
+                }
+
                 contextFactory = PollStoreFactory.CreateNpgsqlContextFactory(options.DatabaseConnection);
                 store = new EfPollStore(contextFactory);
             }
             catch (Exception ex)
             {
                 // Не продовжуємо «в пам'яті» мовчки: власник очікує, що голосування збережуться.
-                Console.Error.WriteLine($"Не вдалося підключити базу даних для голосувань: {ex.Message}");
+                Console.Error.WriteLine($"Не вдалося підготувати базу даних: {ex.Message}");
                 return 1;
             }
         }
@@ -96,8 +108,6 @@ public static class Program
         IDecisionStore decisions;
         IProposalStore proposals;
         IEntryCatalog entryCatalog;
-        ISnapshotStore snapshots;
-        IScanStatusStore? scanStatus;
         IEntryShowStore shows;
         ICandidateRejectionStore rejections;
         IEntryTagStore? tags;
@@ -113,8 +123,6 @@ public static class Program
             settings = new EfBotSettingsStore(contextFactory);
             audit = new EfAuditLog(contextFactory);
             entryCatalog = new DbEntryCatalog(contextFactory, proposals, registry, shows: shows, rejections: rejections);
-            snapshots = new EfSnapshotStore(contextFactory);
-            scanStatus = new EfScanStatusStore(contextFactory);
         }
         else
         {
@@ -126,15 +134,7 @@ public static class Program
             settings = new InMemoryBotSettingsStore();
             audit = new InMemoryAuditLog();
             entryCatalog = new InMemoryEntryCatalog(Array.Empty<EntryDetails>());
-            snapshots = new InMemorySnapshotStore();
-            scanStatus = null;
             Console.Error.WriteLine("[bot] УВАГА: без бази даних каталог записів порожній — /localization не знаходитиме записів.");
-        }
-
-        if (options.WeeklyReportInterval > TimeSpan.Zero && contextFactory is null)
-        {
-            Console.Error.WriteLine(
-                "[bot] УВАГА: щотижневий звіт без LOCALIZATION_DB_CONNECTION — знімки живуть лише в пам'яті й зникають після перезапуску.");
         }
 
         var workflow = new TranslationWorkflow(engine, registry, decisions);
@@ -177,18 +177,8 @@ public static class Program
             .AddSingleton(audit)
             .AddSingleton(iconProvider)
             .AddSingleton(points)
-            .AddSingleton<TranslatorOnboarding>()
             .AddSingleton<EntryPublisher>()
             .AddSingleton<AutoPublisher>()
-            .AddSingleton<IReportSender, DiscordReportSender>()
-            .AddSingleton(sp => new WeeklyReportScheduler(
-                sp.GetRequiredService<IReportSender>(),
-                entryCommands,
-                snapshots,
-                proposals,
-                points,
-                options,
-                scanStatus))
             .AddSingleton<AccessPolicy>()
             .AddSingleton(new DiscordSocketConfig
             {
@@ -278,18 +268,6 @@ public static class Program
         else
         {
             Console.WriteLine("[bot] Автопублікацію вимкнено (AUTO_PUBLISH_MINUTES=0 або немає DISCORD_POLL_CHANNEL_ID).");
-        }
-
-        // Щотижневий звіт: планувальник сам створює знімки прогресу й надсилає звіт у канал.
-        WeeklyReportScheduler weeklyReport = services.GetRequiredService<WeeklyReportScheduler>();
-        if (weeklyReport.Enabled)
-        {
-            Console.WriteLine($"[bot] Щотижневий звіт: кожні {weeklyReport.Interval.TotalDays:0.#} дн. у канал {weeklyReport.ChannelId}.");
-            _ = weeklyReport.RunAsync(cts.Token);
-        }
-        else
-        {
-            Console.WriteLine("[bot] Щотижневий звіт вимкнено (WEEKLY_REPORT_DAYS=0 або немає каналу).");
         }
 
         Console.WriteLine("[bot] Запущено. Ctrl+C для зупинки.");

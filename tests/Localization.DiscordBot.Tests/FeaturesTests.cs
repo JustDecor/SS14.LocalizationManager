@@ -1,6 +1,5 @@
 using Localization.DiscordBot.Services;
 using Localization.Manager.Points;
-using Localization.Manager.Reporting;
 using Localization.Manager.Voting;
 
 namespace Localization.DiscordBot.Tests;
@@ -82,40 +81,6 @@ public class TranslatorRoleTests
     }
 }
 
-public class TranslatorOnboardingTests
-{
-    [Fact]
-    public void Quiz_requires_correct_answers_and_consent()
-    {
-        var onboarding = new TranslatorOnboarding();
-        const ulong user = 42;
-
-        (int index, QuizQuestion first) = onboarding.Start(user);
-        Assert.Equal(0, index);
-
-        QuizStep wrong = onboarding.Answer(user, (first.CorrectIndex + 1) % first.Options.Count);
-        Assert.Equal(QuizVerdict.Failed, wrong.Verdict);
-        Assert.False(onboarding.HasPendingConsent(user));
-
-        onboarding.Start(user);
-        for (int q = 0; q < TranslatorOnboarding.TotalQuestions; q++)
-        {
-            QuizStep step = onboarding.Answer(user, TranslatorOnboarding.Question(q).CorrectIndex);
-            if (q < TranslatorOnboarding.TotalQuestions - 1)
-            {
-                Assert.Equal(QuizVerdict.NextQuestion, step.Verdict);
-            }
-            else
-            {
-                Assert.Equal(QuizVerdict.Passed, step.Verdict);
-            }
-        }
-
-        Assert.True(onboarding.HasPendingConsent(user));
-        Assert.True(onboarding.TryConsumeConsent(user));
-        Assert.False(onboarding.TryConsumeConsent(user));
-    }
-}
 
 public class PointsLedgerTests
 {
@@ -160,16 +125,5 @@ public class PointsLedgerTests
         }
     }
 
-    [Fact]
-    public void Weekly_report_includes_top_contributors_block()
-    {
-        var current = new ProgressSnapshot(DateTimeOffset.UnixEpoch, 10, 4, 3, 2, 1, 40m, null);
-        string without = WeeklyReportFormatter.Format(new WeeklyReportData(current, null, 0, 0, ScanOutcome.Unknown));
-        Assert.DoesNotContain("Топ активних", without, StringComparison.Ordinal);
-
-        var top = new[] { new PointsEntry("1", 6, 1, 1) };
-        string with = WeeklyReportFormatter.Format(new WeeklyReportData(current, null, 0, 0, ScanOutcome.Unknown, top));
-        Assert.Contains("Топ активних:", with, StringComparison.Ordinal);
-        Assert.Contains("<@1> — 6 балів", with, StringComparison.Ordinal);
-    }
+    
 }

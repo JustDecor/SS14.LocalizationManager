@@ -46,27 +46,6 @@ public class LocalizationModule : InteractionModuleBase<SocketInteractionContext
         await RespondAsync(EntryTextFormatter.LeaderboardText(top), ephemeral: true, allowedMentions: AllowedMentions.None);
     }
 
-    [SlashCommand("translator", "Правила й міні-тест для ролі перекладача")]
-    public async Task Translator()
-    {
-        if (!_access.TranslatorRoleEnabled)
-        {
-            await RespondAsync("ℹ️ Роль перекладача не налаштована (TRANSLATOR_ROLE_IDS порожній) — обмеження вимкнено.", ephemeral: true);
-            return;
-        }
-
-        if (_access.IsTranslator(Context.User.Id, CallerRoles))
-        {
-            await RespondAsync("✅ У вас уже є роль перекладача.", ephemeral: true);
-            return;
-        }
-
-        var components = new ComponentBuilder()
-            .WithButton("Пройти міні-тест", CustomIds.TranslatorStart, ButtonStyle.Primary)
-            .Build();
-        await RespondAsync(TranslatorOnboarding.RulesText, components: components, ephemeral: true, allowedMentions: AllowedMentions.None);
-    }
-
     [SlashCommand("entry", "Показати запис: оригінал, варіанти, стан")]
     public async Task Entry([Summary("id", "Ключ запису, напр. Message:ent-RedOxygenTank")] string id)
     {
@@ -379,6 +358,6 @@ public class LocalizationModule : InteractionModuleBase<SocketInteractionContext
 
         private string SettingsText() => EntryTextFormatter.SettingsText(
             _options.Queue, _options.QueueDefaultLimit, _automation.Enabled, _automation.Interval, _automation.ChannelId,
-            _options.RecreateDeletedPolls, _options.WeeklyReportInterval, _options.WeeklyReportTargetChannelId);
+            _options.RecreateDeletedPolls);
     }
 }

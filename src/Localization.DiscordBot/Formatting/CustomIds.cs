@@ -26,10 +26,4 @@ public static class CustomIds
     public static string Context(string token) => $"loc:ctx:{token}";
     public static string Modal(string token) => $"loc:modal:{token}";
 
-    // Міні-тест для ролі перекладача.
-    public const string TranslatorStart = "translator:start";
-    public const string TranslatorConsent = "translator:consent";
-    public const string TranslatorAnswerPattern = "translator:ans:*";
-
-    public static string TranslatorAnswer(int index) => $"translator:ans:{index}";
 }

@@ -91,9 +91,7 @@ public static class EntryTextFormatter
         bool automationEnabled,
         TimeSpan automationInterval,
         ulong? channelId,
-        bool recreateDeleted = false,
-        TimeSpan weeklyReportInterval = default,
-        ulong? weeklyReportChannelId = null)
+        bool recreateDeleted = false)
     {
         var sb = new StringBuilder();
         sb.Append("**Черга**\n");
@@ -112,12 +110,6 @@ public static class EntryTextFormatter
               : "—")
           .Append('\n');
         sb.Append("Канал: ").Append(channelId is { } id ? $"<#{id}>" : "не задано");
-        sb.Append("\n\n**Щотижневий звіт**\n");
-        sb.Append("Стан: ").Append(weeklyReportInterval > TimeSpan.Zero && weeklyReportChannelId is not null ? "увімкнено" : "вимкнено").Append('\n');
-        sb.Append("Період: ")
-          .Append(weeklyReportInterval > TimeSpan.Zero ? weeklyReportInterval.TotalDays.ToString("0.#", Inv) + " дн" : "—")
-          .Append('\n');
-        sb.Append("Канал: ").Append(weeklyReportChannelId is { } reportChannel ? $"<#{reportChannel}>" : "не задано");
         sb.Append("\n\n**Відновлення**\n");
         sb.Append("Видалені голосування: ").Append(recreateDeleted ? "створюються заново" : "не створюються");
         return PollTextFormatter.Truncate(sb.ToString(), 1900);

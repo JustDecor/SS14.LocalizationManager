@@ -72,15 +72,6 @@ public sealed class BotOptions
     /// <summary>Період автоматичної публікації наступного запису з черги (<c>AUTO_PUBLISH_MINUTES</c>, 0 = вимкнено).</summary>
     public TimeSpan AutoPublishInterval { get; init; } = TimeSpan.Zero;
 
-    /// <summary>Період щотижневого звіту (<c>WEEKLY_REPORT_DAYS</c>, дні; 0 = вимкнено).</summary>
-    public TimeSpan WeeklyReportInterval { get; init; } = TimeSpan.Zero;
-
-    /// <summary>Канал щотижневого звіту (<c>WEEKLY_REPORT_CHANNEL_ID</c>). Порожньо = <see cref="PollChannelId"/>.</summary>
-    public ulong? WeeklyReportChannelId { get; init; }
-
-    /// <summary>Канал, у який надсилається щотижневий звіт.</summary>
-    public ulong? WeeklyReportTargetChannelId => WeeklyReportChannelId ?? PollChannelId;
-
     /// <summary>Налаштування черги для <c>EntryCommandService.GetQueue</c>.</summary>
     public Manager.Translation.TranslationQueueOptions Queue => new()
     {
@@ -123,6 +114,12 @@ public sealed class BotOptions
     /// Не потрапляє в <c>ToString()</c>/логи.
     /// </summary>
     public string? DatabaseConnection { get; init; }
+
+    /// <summary>
+    /// Застосовувати міграції бази даних під час старту (<c>LOCALIZATION_DB_AUTO_MIGRATE</c>, типово true).
+    /// Вимкніть, якщо схему оновлює окремий крок розгортання (<c>localization db migrate</c>).
+    /// </summary>
+    public bool DatabaseAutoMigrate { get; init; } = true;
 
     public static BotOptions FromEnvironment() => Parse(Environment.GetEnvironmentVariable);
 
@@ -223,9 +220,7 @@ public sealed class BotOptions
         var queueMinVariants = Number("QUEUE_MIN_VARIANTS", 0, 0, 20);
         var queueDefaultLimit = Number("QUEUE_DEFAULT_LIMIT", 10, 1, 25);
         var autoPublishMinutes = Number("AUTO_PUBLISH_MINUTES", 0, 0, 1440);
-        var weeklyReportDays = Number("WEEKLY_REPORT_DAYS", 0, 0, 365);
-        var weeklyReportChannel = OptionalId("WEEKLY_REPORT_CHANNEL_ID");
-
+        var databaseAutoMigrate = Flag("LOCALIZATION_DB_AUTO_MIGRATE", true);
         string? communityPreset = Raw("COMMUNITY_PRESET")?.ToLowerInvariant();
         if (communityPreset is not (null or "small" or "large"))
         {
@@ -235,9 +230,6 @@ public sealed class BotOptions
 
         if (autoPublishMinutes > 0 && channelId is null)
             errors.Add("AUTO_PUBLISH_MINUTES: потрібен DISCORD_POLL_CHANNEL_ID — інакше невідомо, куди публікувати.");
-
-        if (weeklyReportDays > 0 && (weeklyReportChannel ?? channelId) is null)
-            errors.Add("WEEKLY_REPORT_DAYS: потрібен WEEKLY_REPORT_CHANNEL_ID або DISCORD_POLL_CHANNEL_ID — інакше невідомо, куди надсилати звіт.");
 
         if (adminRoles.Count == 0 && adminUsers.Count == 0)
             errors.Add("Потрібно задати хоча б одну адмін-роль (DISCORD_ADMIN_ROLE_IDS) або користувача (DISCORD_ADMIN_USER_IDS).");
@@ -266,10 +258,9 @@ public sealed class BotOptions
             QueueMinVariants = queueMinVariants,
             QueueDefaultLimit = queueDefaultLimit,
             AutoPublishInterval = TimeSpan.FromMinutes(autoPublishMinutes),
-            WeeklyReportInterval = TimeSpan.FromDays(weeklyReportDays),
-            WeeklyReportChannelId = weeklyReportChannel,
             GameResourcesPath = Raw("GAME_RESOURCES_PATH"),
             DatabaseConnection = Raw("LOCALIZATION_DB_CONNECTION"),
+            DatabaseAutoMigrate = databaseAutoMigrate,
         };
     }
 }
