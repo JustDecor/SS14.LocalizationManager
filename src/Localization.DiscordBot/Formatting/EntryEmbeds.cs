@@ -1,3 +1,4 @@
+using System.Text;
 using Discord;
 using Localization.Manager.Translation;
 
@@ -6,7 +7,7 @@ namespace Localization.DiscordBot.Formatting;
 /// <summary>Embed картки запису. Лише подання: усі дані вже обчислено в <see cref="EntryView"/>.</summary>
 public static class EntryEmbeds
 {
-    public static Embed Build(EntryView view, string? iconUrl = null)
+    public static Embed Build(EntryView view, string? iconUrl = null, IReadOnlyList<EntryContextLine>? contextLines = null)
     {
         var builder = new EmbedBuilder()
             .WithTitle(PollTextFormatter.Truncate(view.EntryKey, 250))
@@ -39,6 +40,18 @@ public static class EntryEmbeds
         {
             var last = view.History[^1];
             builder.AddField("Останнє рішення", $"{last.Kind} · <t:{last.DecidedAt.ToUnixTimeSeconds()}:f> (усього рішень: {view.History.Count})");
+        }
+
+        if (contextLines is { Count: > 0 })
+        {
+            var sb = new StringBuilder();
+            foreach (EntryContextLine c in contextLines)
+            {
+                string prefix = c.Line is { } ln ? $"L{ln}: " : string.Empty;
+                sb.Append(prefix).Append(PollTextFormatter.Truncate(c.SourceText.ReplaceLineEndings(" "), 120)).Append('\n');
+            }
+
+            builder.AddField("Контекст (сусідні рядки)", PollTextFormatter.Truncate(sb.ToString().TrimEnd(), 1000));
         }
 
         return builder.Build();

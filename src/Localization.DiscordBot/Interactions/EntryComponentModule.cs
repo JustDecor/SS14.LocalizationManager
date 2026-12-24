@@ -138,10 +138,12 @@ public class EntryComponentModule : InteractionModuleBase<SocketInteractionConte
             return;
         }
 
+        IReadOnlyList<EntryContextLine> contextLines = await Task.Run(() => _catalog.GetContextLines(view.EntryKey));
+
         EntryIcon? icon = _icons.Get(view.EntryKey);
         if (icon is null)
         {
-            await FollowupAsync(embed: EntryEmbeds.Build(view), ephemeral: true, allowedMentions: AllowedMentions.None);
+            await FollowupAsync(embed: EntryEmbeds.Build(view, contextLines: contextLines), ephemeral: true, allowedMentions: AllowedMentions.None);
             return;
         }
 
@@ -149,7 +151,7 @@ public class EntryComponentModule : InteractionModuleBase<SocketInteractionConte
         var attachment = new FileAttachment(stream, icon.FileName);
         await FollowupWithFilesAsync(
             new[] { attachment },
-            embed: EntryEmbeds.Build(view, $"attachment://{icon.FileName}"),
+            embed: EntryEmbeds.Build(view, $"attachment://{icon.FileName}", contextLines),
             ephemeral: true,
             allowedMentions: AllowedMentions.None);
     }

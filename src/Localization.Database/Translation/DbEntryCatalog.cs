@@ -163,6 +163,42 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
         return ToDetails(entry, overlay);
     }
 
+    public IReadOnlyList<EntryContextLine> GetContextLines(string entryKey)
+    {
+        if (string.IsNullOrWhiteSpace(entryKey))
+        {
+            return Array.Empty<EntryContextLine>();
+        }
+
+        using LocalizationDbContext db = _contextFactory();
+        LocalizationEntry? current = db.LocalizationEntries.AsNoTracking()
+            .FirstOrDefault(e => e.EntryKey == entryKey && e.IsCurrent);
+        if (current is null || string.IsNullOrWhiteSpace(current.RelativeFilePath) || current.StartLine <= 0)
+        {
+            return Array.Empty<EntryContextLine>();
+        }
+
+        string file = current.RelativeFilePath;
+        List<LocalizationEntry> ordered = db.LocalizationEntries.AsNoTracking()
+            .Where(e => e.IsCurrent && e.RelativeFilePath == file && e.StartLine > 0)
+            .OrderBy(e => e.StartLine)
+            .ThenBy(e => e.EntryKey, StringComparer.Ordinal)
+            .ToList();
+        int idx = ordered.FindIndex(e => string.Equals(e.EntryKey, entryKey, StringComparison.Ordinal));
+        if (idx < 0)
+        {
+            return Array.Empty<EntryContextLine>();
+        }
+
+        const int radius = 3;
+        int start = Math.Max(0, idx - radius);
+        int end = Math.Min(ordered.Count, idx + radius + 1);
+        return ordered.GetRange(start, end - start)
+            .Where(e => !string.Equals(e.EntryKey, entryKey, StringComparison.Ordinal))
+            .Select(e => new EntryContextLine(e.EntryKey, e.SourceText, e.StartLine))
+            .ToList();
+    }
+
     public IReadOnlyList<EntryInfo> All()
     {
         using LocalizationDbContext db = _contextFactory();

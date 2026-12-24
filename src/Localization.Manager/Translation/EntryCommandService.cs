@@ -18,6 +18,9 @@ public sealed record EntryDetails(
     int? Line,
     string? EntryRawSource = null);
 
+/// <summary>Один рядок контексту запису: сусідній запис у тому самому файлі.</summary>
+public sealed record EntryContextLine(string EntryKey, string SourceText, int? Line);
+
 /// <summary>Короткий стабільний ідентифікатор запису для custom_id (ліміт Discord — 100 символів, а EntryKey може бути довшим).</summary>
 public static class EntryToken
 {
@@ -54,6 +57,12 @@ public interface IEntryCatalog
 
         return null;
     }
+
+    /// <summary>
+    /// Сусідні записи в тому самому файлі (до 3 до і після поточного за порядком рядків).
+    /// Типова реалізація — порожній список; сховища з доступом до файлу/рядків мають її перевизначити.
+    /// </summary>
+    IReadOnlyList<EntryContextLine> GetContextLines(string entryKey) => Array.Empty<EntryContextLine>();
 }
 
 /// <summary>
@@ -451,4 +460,32 @@ public sealed class InMemoryEntryCatalog : IEntryCatalog
     public IReadOnlyList<EntryInfo> All() => _all;
 
     public EntryDetails? FindByToken(string token) => _byToken.GetValueOrDefault(token);
+
+    public IReadOnlyList<EntryContextLine> GetContextLines(string entryKey)
+    {
+        if (!_entries.TryGetValue(entryKey, out EntryDetails? current) || string.IsNullOrWhiteSpace(current.FilePath) || current.Line is null)
+        {
+            return Array.Empty<EntryContextLine>();
+        }
+
+        string file = current.FilePath!;
+        List<EntryDetails> ordered = _entries.Values
+            .Where(e => string.Equals(e.FilePath, file, StringComparison.Ordinal) && e.Line is not null)
+            .OrderBy(e => e.Line)
+            .ThenBy(e => e.Info.EntryKey, StringComparer.Ordinal)
+            .ToList();
+        int idx = ordered.FindIndex(e => string.Equals(e.Info.EntryKey, entryKey, StringComparison.Ordinal));
+        if (idx < 0)
+        {
+            return Array.Empty<EntryContextLine>();
+        }
+
+        const int radius = 3;
+        int start = Math.Max(0, idx - radius);
+        int end = Math.Min(ordered.Count, idx + radius + 1);
+        return ordered.GetRange(start, end - start)
+            .Where(e => !string.Equals(e.Info.EntryKey, entryKey, StringComparison.Ordinal))
+            .Select(e => new EntryContextLine(e.Info.EntryKey, e.SourceText, e.Line))
+            .ToList();
+    }
 }
