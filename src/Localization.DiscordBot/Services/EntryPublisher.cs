@@ -56,9 +56,15 @@ public sealed class EntryPublisher
         if (view is null)
             return new EntryPublishOutcome(EntryPublishKind.Refused, "Такого запису немає в поточному джерелі.");
         if (view.State == EntryState.Approved)
+        {
+            _shows?.MarkShown(view.EntryKey, DateTimeOffset.UtcNow);
             return new EntryPublishOutcome(EntryPublishKind.Refused, "Запис уже затверджено.");
+        }
         if (view.State == EntryState.Voting)
+        {
+            _shows?.MarkShown(view.EntryKey, DateTimeOffset.UtcNow);
             return new EntryPublishOutcome(EntryPublishKind.Refused, "Для цього запису голосування вже триває.");
+        }
 
         if (view.Candidates.Count >= 2)
             return await PublishVotingAsync(view, channelId, createdBy);
@@ -100,11 +106,15 @@ public sealed class EntryPublisher
         }
         catch (PollConflictException ex)
         {
+            _shows?.MarkShown(view.EntryKey, DateTimeOffset.UtcNow);
             return new EntryPublishOutcome(EntryPublishKind.Refused, ex.Message);
         }
 
         if (!started.Success)
+        {
+            _shows?.MarkShown(view.EntryKey, DateTimeOffset.UtcNow);
             return new EntryPublishOutcome(EntryPublishKind.Refused, EntryTextFormatter.StartVotingReason(started.Result));
+        }
 
         Poll poll = started.Poll!;
         try

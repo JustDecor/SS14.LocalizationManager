@@ -118,10 +118,10 @@ internal static class PrototypeCommands
         string textures = texturesDirectory is { Length: > 0 }
             ? texturesDirectory
             : Path.GetFullPath(Path.Combine(prototypesDirectory, "..", "Textures"));
-        if (!Directory.Exists(textures))
+        if (!Directory.Exists(textures) && PrototypeIconCatalog.FindGitRoot(textures) is null)
         {
             error.WriteLine($"Каталог текстур не знайдено: {textures}");
-            error.WriteLine("Вкажіть --textures <каталог Textures> або GAME_RESOURCES_PATH з повними Textures.");
+            error.WriteLine("Вкажіть --textures <каталог Textures> або GAME_RESOURCES_PATH з повними Textures (або git-копію, з якої Textures підтягуються на вимогу).");
             return ReportFormatting.ExitFailed;
         }
 

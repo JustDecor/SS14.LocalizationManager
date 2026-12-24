@@ -149,22 +149,35 @@ public sealed class AutoPublisher
         }
     }
 
-    /// <summary>Цикл автоматизації: перша публікація одразу, далі — кожні <see cref="Interval"/>.</summary>
+    /// <summary>Цикл автоматизації: завжди працює; чекає, поки увімкнуть, публікує по інтервалу.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        if (!_enabled)
-        {
-            return;
-        }
-
         while (!cancellationToken.IsCancellationRequested)
         {
+            if (!_enabled)
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                continue;
+            }
+
+            TimeSpan delay = _interval > TimeSpan.Zero ? _interval : TimeSpan.FromMinutes(1);
             try
             {
                 AutoPublishOutcome? outcome = await RunOnceAsync("automation");
                 if (outcome is not null)
                 {
                     Console.WriteLine($"[automation] {outcome.EntryKey}: {outcome.Publish.Message}");
+                }
+                else
+                {
+                    Console.WriteLine("[automation] черга порожня — нічого публікувати.");
                 }
             }
             catch (OperationCanceledException)
@@ -179,7 +192,7 @@ public sealed class AutoPublisher
 
             try
             {
-                await Task.Delay(_interval, cancellationToken);
+                await Task.Delay(delay, cancellationToken);
             }
             catch (OperationCanceledException)
             {

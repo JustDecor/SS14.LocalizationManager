@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
 using Discord;
@@ -13,6 +14,7 @@ using Localization.Manager.Points;
 using Localization.Manager.Translation;
 using Localization.DiscordBot.Services;
 using Localization.Manager.Voting;
+using Localization.RepositoryScanner.Prototypes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -170,11 +172,25 @@ public static class Program
             ? "[bot] Відновлення видалених голосувань: увімкнено (POLL_RECREATE_DELETED=true)."
             : "[bot] Відновлення видалених голосувань: вимкнено (POLL_RECREATE_DELETED=false).");
 
-        var iconProvider = new EntryIconProvider(options.GameResourcesPath);
+        // Якщо GAME_RESOURCES_PATH не задано або невалідний — спробувати автоклонувати sparse-клон Panta-Rhei
+        // (потрібен git у середовищі, напр. образ бота). Це дає іконки на Render без ручного клону.
+        string? gameResourcesPath = options.GameResourcesPath;
+        if (string.IsNullOrWhiteSpace(gameResourcesPath) && IsPantaRheiAutoCloneEnabled())
+        {
+            gameResourcesPath = EnsurePantaRheiClone();
+        }
+        else if (!string.IsNullOrWhiteSpace(gameResourcesPath)
+                 && !PrototypeIconCatalog.TryOpen(gameResourcesPath, out _, out _))
+        {
+            Console.Error.WriteLine($"[bot] GAME_RESOURCES_PATH '{gameResourcesPath}' не містить Prototypes — іконки вимкнено.");
+            gameResourcesPath = null;
+        }
+
+        var iconProvider = new EntryIconProvider(gameResourcesPath);
         if (iconProvider.IsConfigured)
-            Console.WriteLine($"[bot] Іконки прототипів: {options.GameResourcesPath} (індекс завантажиться за потреби).");
+            Console.WriteLine($"[bot] Іконки прототипів: {gameResourcesPath} (індекс завантажиться за потреби).");
         else
-            Console.WriteLine("[bot] Іконки прототипів: вимкнено (GAME_RESOURCES_PATH не задано).");
+            Console.WriteLine("[bot] Іконки прототипів: вимкнено (GAME_RESOURCES_PATH не задано і автоклонування недоступне).");
 
         var points = new PointsLedger(options.PointsFile);
         if (options.PointsFile is not null)
@@ -288,12 +304,12 @@ public static class Program
         if (autoPublisher.Enabled)
         {
             Console.WriteLine($"[bot] Автопублікація: кожні {autoPublisher.Interval.TotalMinutes:0.#} хв у канал {autoPublisher.ChannelId}.");
-            _ = autoPublisher.RunAsync(cts.Token);
         }
         else
         {
-            Console.WriteLine("[bot] Автопублікацію вимкнено (AUTO_PUBLISH_MINUTES=0 або немає DISCORD_POLL_CHANNEL_ID).");
+            Console.WriteLine("[bot] Автопублікацію вимкнено (увімкніть через /localization admin automation on або задайте AUTO_PUBLISH_MINUTES і DISCORD_POLL_CHANNEL_ID).");
         }
+        _ = autoPublisher.RunAsync(cts.Token);
 
         Console.WriteLine("[bot] Запущено. Ctrl+C для зупинки.");
         await closer.RunAsync(cts.Token);
@@ -302,5 +318,123 @@ public static class Program
         sigterm?.Dispose();
         await client.StopAsync();
         return 0;
+    }
+
+    private static bool IsPantaRheiAutoCloneEnabled()
+    {
+        string? raw = Environment.GetEnvironmentVariable("PANTA_RHEI_AUTO_CLONE");
+        if (string.IsNullOrWhiteSpace(raw))
+            return true;
+        string value = raw.Trim();
+        return !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase) && value != "0";
+    }
+
+    private static string? EnsurePantaRheiClone()
+    {
+        string cloneDir = Environment.GetEnvironmentVariable("PANTA_RHEI_CLONE_DIR")?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(cloneDir))
+            cloneDir = Path.Combine(Directory.GetCurrentDirectory(), "work", "panta-main");
+
+        if (Directory.Exists(Path.Combine(cloneDir, ".git")) || File.Exists(Path.Combine(cloneDir, ".git")))
+        {
+            Console.WriteLine($"[bot] Використовуємо існуючий клон Panta-Rhei: {cloneDir}.");
+            return cloneDir;
+        }
+
+        if (!IsGitAvailable())
+        {
+            Console.Error.WriteLine("[bot] git не знайдено — автоклонування Panta-Rhei пропущено.");
+            return null;
+        }
+
+        string url = Environment.GetEnvironmentVariable("PANTA_RHEI_REPO_URL")?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(url))
+            url = "https://github.com/JustDecor/Panta-Rhei.git";
+
+        try
+        {
+            if (Path.GetDirectoryName(cloneDir) is { Length: > 0 } parent)
+                Directory.CreateDirectory(parent);
+
+            Console.WriteLine($"[bot] Клонування Panta-Rhei (sparse) у {cloneDir}…");
+            if (!RunGit("clone", "--filter=blob:none", "--sparse", "--depth", "1", url, cloneDir))
+            {
+                Console.Error.WriteLine("[bot] Не вдалося клонувати Panta-Rhei.");
+                return null;
+            }
+
+            RunGit("-C", cloneDir, "sparse-checkout", "set", "Resources/Prototypes", "Resources/Locale/en-US");
+            Console.WriteLine($"[bot] Клон Panta-Rhei готовий: {cloneDir}.");
+            return cloneDir;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[bot] Помилка автоклонування Panta-Rhei: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static bool IsGitAvailable()
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("git", "--version")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using Process? process = Process.Start(psi);
+            if (process is null)
+                return false;
+            if (!process.WaitForExit(10000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
+                return false;
+            }
+            return process.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool RunGit(params string[] args)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "git",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (string arg in args)
+                psi.ArgumentList.Add(arg);
+            using Process? process = Process.Start(psi);
+            if (process is null)
+                return false;
+            Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+            Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(300000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
+                return false;
+            }
+            try { _ = stdoutTask.GetAwaiter().GetResult(); } catch { /* ignore */ }
+            string stderr = string.Empty;
+            try { stderr = stderrTask.GetAwaiter().GetResult(); } catch { /* ignore */ }
+            if (process.ExitCode != 0 && !string.IsNullOrWhiteSpace(stderr))
+                Console.Error.WriteLine($"[bot] git: {stderr.Trim()}");
+            return process.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 }

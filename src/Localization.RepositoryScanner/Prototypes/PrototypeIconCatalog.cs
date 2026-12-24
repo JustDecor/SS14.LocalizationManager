@@ -159,8 +159,13 @@ public sealed class PrototypeIconCatalog
 
         if (!Directory.Exists(candidateTextures))
         {
-            error = $"У {resourcesRoot} не знайдено Textures (очікується Resources/Textures або Textures).";
-            return false;
+            // Дозволяємо sparse-клони: каталог Textures може бути відсутній на диску,
+            // але файли підтягуються через `git show HEAD:...` на вимогу, якщо шлях лежить у git-копії.
+            if (FindGitRoot(candidateTextures) is null)
+            {
+                error = $"У {resourcesRoot} не знайдено Textures (очікується Resources/Textures або Textures), і каталог не є git-копією.";
+                return false;
+            }
         }
 
         catalog = Load(candidatePrototypes, candidateTextures);
@@ -579,7 +584,7 @@ public sealed class PrototypeIconCatalog
         }
     }
 
-    private static string? FindGitRoot(string startDirectory)
+    public static string? FindGitRoot(string startDirectory)
     {
         DirectoryInfo? directory = new DirectoryInfo(startDirectory);
         while (directory is not null)
