@@ -21,12 +21,6 @@ COPY src ./src
 RUN dotnet publish src/Localization.DiscordBot/Localization.DiscordBot.csproj -c Release --no-restore -o /out/bot \
     && dotnet publish src/Localization.Cli/Localization.Cli.csproj -c Release --no-restore -o /out/cli
 
-# Бот — образ за замовчуванням.
-FROM mcr.microsoft.com/dotnet/runtime:10.0 AS bot
-WORKDIR /app
-COPY --from=build /out/bot ./
-ENTRYPOINT ["dotnet", "Localization.DiscordBot.dll"]
-
 # CLI (localization) — для міграцій, імпорту репозиторіїв і експорту. Потрібен git.
 FROM mcr.microsoft.com/dotnet/runtime:10.0 AS cli
 RUN apt-get update \
@@ -35,3 +29,9 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=build /out/cli ./
 ENTRYPOINT ["dotnet", "localization.dll"]
+
+# Бот — образ за замовчуванням (останній stage).
+FROM mcr.microsoft.com/dotnet/runtime:10.0 AS bot
+WORKDIR /app
+COPY --from=build /out/bot ./
+ENTRYPOINT ["dotnet", "Localization.DiscordBot.dll"]
