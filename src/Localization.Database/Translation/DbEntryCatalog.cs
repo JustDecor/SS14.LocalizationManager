@@ -181,6 +181,7 @@ public sealed class DbEntryCatalog : IEntryCatalog, IEntryInsights
         string file = current.RelativeFilePath;
         List<LocalizationEntry> ordered = db.LocalizationEntries.AsNoTracking()
             .Where(e => e.IsCurrent && e.RelativeFilePath == file && e.StartLine > 0)
+            .ToList()
             .OrderBy(e => e.StartLine)
             .ThenBy(e => e.EntryKey, StringComparer.Ordinal)
             .ToList();
