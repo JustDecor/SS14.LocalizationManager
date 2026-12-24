@@ -35,6 +35,8 @@ dotnet run --project src/Localization.Cli -- db candidates --key "Message:some-i
 
 `repos import --migrate` застосовує міграції перед імпортом. Рядок підключення можна передати через `--connection`, змінну середовища або `.env`.
 
+Бот сам застосовує міграції при старті, якщо задано `LOCALIZATION_DB_CONNECTION` (вимкнути: `LOCALIZATION_DB_AUTO_MIGRATE=false`).
+
 ## Міграції
 
 У репозиторії є `InitialCreate` і `AddTranslationProposals`. Після зміни моделі створіть нову міграцію:

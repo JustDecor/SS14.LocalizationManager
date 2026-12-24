@@ -1,0 +1,66 @@
+# Бот + PostgreSQL + один том для балів.
+# Запуск: скопіюйте .env.example у .env, заповніть його, задайте POSTGRES_PASSWORD,
+# потім: docker compose up -d --build
+# Логи: docker compose logs -f bot
+# CLI:  docker compose run --rm cli db summary
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ss14loc
+      POSTGRES_USER: ss14
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Додайте POSTGRES_PASSWORD у .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ss14 -d ss14loc"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  bot:
+    build:
+      context: .
+      target: bot
+    image: ss14-localization-bot:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Всередині мережі compose база доступна за іменем сервісу db.
+      LOCALIZATION_DB_CONNECTION: Host=db;Port=5432;Database=ss14loc;Username=ss14;Password=${POSTGRES_PASSWORD}
+      # Бали зберігаються в томі botdata й переживають перезбірку образу.
+      POINTS_FILE: /data/points.json
+    volumes:
+      - botdata:/data
+      # Іконки прототипів (необов'язково): розкоментуйте й задайте GAME_RESOURCES_PATH=/game/Resources у .env
+      # - ./work/repos/panta-main/Resources:/game/Resources:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    stop_grace_period: 30s
+
+  # Інструменти (міграції, імпорт репозиторіїв, експорт). Не запускаються самі:
+  # docker compose run --rm cli repos import --config /config/repositories.json --workdir /work
+  cli:
+    build:
+      context: .
+      target: cli
+    image: ss14-localization-cli:latest
+    profiles: ["tools"]
+    env_file:
+      - .env
+    environment:
+      LOCALIZATION_DB_CONNECTION: Host=db;Port=5432;Database=ss14loc;Username=ss14;Password=${POSTGRES_PASSWORD}
+    volumes:
+      - ./config:/config:ro
+      - ./work:/work
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  botdata:

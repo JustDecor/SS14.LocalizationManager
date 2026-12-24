@@ -1,0 +1,22 @@
+[Unit]
+Description=SS14 Localization Manager Discord bot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=ss14-bot
+WorkingDirectory=/opt/ss14-bot
+# Змінні беруться з .env (формат КЛЮЧ=значення, без лапок і коментарів у рядку).
+EnvironmentFile=/opt/ss14-bot/.env
+ExecStart=/opt/ss14-bot/Localization.DiscordBot
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+# Каталог для POINTS_FILE=/var/lib/ss14-bot/points.json (єдине місце, куди бот пише).
+ReadWritePaths=/var/lib/ss14-bot
+
+[Install]
+WantedBy=multi-user.target

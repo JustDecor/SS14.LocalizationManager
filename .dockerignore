@@ -1,0 +1,28 @@
+# Секрети й локальні дані не потрапляють в образ.
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+
+# Збірка й засоби розробки
+**/bin/
+**/obj/
+.vs/
+.idea/
+.vscode/
+.freebuff/
+.cloud-attachments/
+tests/
+tools/
+docs/
+deploy/
+*.md
+*.sln
+
+# Локальні клони, скани й бекапи
+work/
+backups/
+config/repositories.json
+scan.json
+VERIFY-REPORT.txt

@@ -58,6 +58,15 @@ dotnet run --project src/Localization.DiscordBot
 
 Детальніше — [docs/voting-and-discord-bot.md](docs/voting-and-discord-bot.md).
 
+## Розгортання
+
+- **Docker Compose** (бот + PostgreSQL): заповніть `.env`, задайте `POSTGRES_PASSWORD`, потім `docker compose up -d --build`. Логи: `docker compose logs -f bot`.
+- **VM із systemd**: самодостатня збірка, unit у `deploy/ss14-localization-bot.service`.
+- **Хостинг**: достатньо змінних середовища й зовнішньої PostgreSQL; вхідних портів бот не відкриває.
+
+Бот сам застосовує міграції при старті (`LOCALIZATION_DB_AUTO_MIGRATE=true`).
+Покрокові інструкції — [docs/deployment.md](docs/deployment.md).
+
 ## Структура
 
 ```text
@@ -79,6 +88,7 @@ tests/                             xUnit-тести
 - [Repository Scanner](docs/repository-scanner.md)
 - [YAML-прототипи](docs/yaml-prototypes.md)
 - [База даних](docs/database.md)
+- [Розгортання](docs/deployment.md)
 - [Голосування й Discord-бот](docs/voting-and-discord-bot.md)
 - [Discord: /localization](docs/discord-localization.md)
 - [Translation Manager](docs/translation-manager.md)
